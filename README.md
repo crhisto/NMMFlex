@@ -56,6 +56,17 @@ The algorithm factorizes a given matrix into two non-negative matrices that appr
 
 Please navigate to the specific README files in these subdirectories for step-by-step installation guidelines and detailed usage instructions.
 
+## Benchmarks
+Median seconds for the same factorization, from the same starting values, using every CPU (4 cores). All versions give the same result.
+
+| Problem | Python | R (DecoFlex) | Go | Rust |
+|---|---:|---:|---:|---:|
+| 5000 × 200, 50 iterations | 1.63 | 1.85 | 0.41 | 0.23 |
+| Same, with 30% zeros | 6.55 | 6.72 | 0.36 | 0.22 |
+| 20000 × 300, 20 iterations | 4.91 | 5.59 | 1.01 | 0.56 |
+
+Using the package through R adds a small cost per call for copying the data, which does not grow with the number of iterations. See [BENCHMARKS.md](BENCHMARKS.md) for all problems, the method and how to run it yourself.
+
 ## Citing our Work
 If this NMMF implementation proves valuable for your research or projects, we kindly ask you to cite the original work in your publications and also our publication, as per the following:
 - Cardona, C., & Schweikert, G. et al (2023). DecoFlex: a flexible joined cell-type decomposition with multiomic epigenetic data. (Manuscript in the process of review for submission and forthcoming publication).
