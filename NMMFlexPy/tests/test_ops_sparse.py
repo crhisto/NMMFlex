@@ -19,8 +19,10 @@ We cover three families of inputs per op:
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy.sparse import csr_matrix
+from scipy.special import kl_div
 
 from NMMFlex import ops
 from NMMFlex.factorization import factorization
@@ -223,3 +225,49 @@ def test_b_sparse_with_csr_and_nans(problem):
     ref = f._calculate_b_new_extended_sparse(z_csr, p['z_hat'], b, w)
     got = ops.calculate_b_new_sparse(z_csr, p['z_hat'], b, w)
     np.testing.assert_allclose(got, ref, atol=ATOL_F64)
+
+
+# ---------------------------------------------------------------------------
+# Sparse divergence
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize('as_input', [np.asarray, csr_matrix])
+def test_divergence_sparse_edge_cells(as_input):
+    # Cells: regular, x = 0, x = NaN, x_hat = 0, x_hat = NaN.
+    x = np.array([[1.0, 0.0, np.nan, 2.0, 3.0]])
+    x_hat = np.array([[0.5, 0.4, 0.3, 0.0, np.nan]])
+    expected = [[np.log(2.0) - 0.5, 0.4, 0.3, -2.0, -3.0]]
+
+    got = factorization()._calculate_divergence_sparse(as_input(x), x_hat)
+
+    np.testing.assert_allclose(got.toarray(), expected, atol=ATOL_F64)
+
+
+# ---------------------------------------------------------------------------
+# End to end: a zero or NaN in any input routes the whole model through
+# the sparse path.
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize('sparse_input, bad_value', [
+    ('x', 0.0), ('x', np.nan), ('y', 0.0), ('z', np.nan),
+])
+def test_run_deconvolution_multiple_with_sparse_input(
+        problem, sparse_input, bad_value):
+    data = {name: pd.DataFrame(problem[name]) for name in ('x', 'y', 'z')}
+    data[sparse_input].iloc[2, 3] = bad_value
+    alpha, beta = 0.5, 0.3
+
+    f = factorization().run_deconvolution_multiple(
+        x_matrix=data['x'], y_matrix=data['y'], z_matrix=data['z'], k=4,
+        alpha=alpha, beta=beta, initialized_b=problem['b'],
+        delta_threshold=1e-30, max_iterations=20, verbose=False,
+    )
+
+    assert f.is_model_sparse
+    np.testing.assert_allclose(f.h.sum(axis=0), 1.0)
+    expected = sum(
+        weight * kl_div(np.nan_to_num(data[name].values), hat.values).sum()
+        for weight, name, hat in (
+            (1.0, 'x', f.x_hat), (alpha, 'y', f.y_hat), (beta, 'z', f.z_hat))
+    )
+    np.testing.assert_allclose(f.divergence_value, expected)

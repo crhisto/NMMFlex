@@ -51,7 +51,11 @@ def sum(a, axis=None, keepdims: bool = False):
         if axis is None:
             return a.sum()
         return a.sum(dim=axis, keepdim=keepdims)
-    return np.sum(a, axis=axis, keepdims=keepdims)
+    # scipy.sparse matrices reject the keepdims argument, so only
+    # forward it when it is set.
+    if keepdims:
+        return np.sum(a, axis=axis, keepdims=True)
+    return np.sum(a, axis=axis)
 
 
 def log(x):

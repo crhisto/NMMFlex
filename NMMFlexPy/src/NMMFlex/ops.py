@@ -318,3 +318,14 @@ def calculate_b_new_sparse(z, z_hat, b, w):
     """Sparse / NaN-tolerant variant of ``calculate_b_new``."""
     z, z_hat, b, w = _prep_sparse(z, z_hat, b, w)
     return calculate_b_new(z, z_hat, b, w)
+
+
+def calculate_divergence_sparse(x, x_hat):
+    """Sparse / NaN-tolerant variant of ``calculate_divergence``. The
+    log term counts as 0 wherever it is undefined (x or x̂ is 0 or NaN),
+    so those cells contribute ``x̂ - x``."""
+    x, x_hat = _prep_sparse(x, x_hat)
+    ratio = B.safe_divide(x, x_hat)
+    log_ratio = np.log(ratio, out=np.zeros_like(ratio),
+                       where=(ratio > 0) & np.isfinite(ratio))
+    return x * log_ratio - x + x_hat

@@ -10,14 +10,13 @@
 __version__ = '0.1.17'
 __author__ = 'Crhistian Cardona <crhisto@gmail.com>'
 
-import math
 import numbers
 
 import deprecation
 import numpy
 import numpy as np
 import pandas as pd
-from scipy.sparse import csr_matrix, lil_matrix
+from scipy.sparse import csr_matrix
 from sklearn import preprocessing
 from sklearn.preprocessing import quantile_transform, StandardScaler
 from sklearn.utils.validation import check_non_negative
@@ -2560,9 +2559,8 @@ class factorization:
         scenarios, replacing NaN or inf with zeros for a valid divergence
         computation.
 
-        This function employs the 'lil_matrix' format for efficient computation
-        due to the sparsity structure of 'x'. When 'x' is not in 'csr_matrix'
-        format, it is converted into 'csr_matrix' before computation.
+        The computation is vectorized in 'ops.calculate_divergence_sparse' and
+        the result is returned as a 'csr_matrix'.
 
         Parameters:
 
@@ -2580,47 +2578,7 @@ class factorization:
             corresponding elements of 'x' and 'x_hat'.
         """
 
-        # A Sparse Efficiency Warning suggests that changing the sparsity
-        # structure of a csr_matrix is expensive. To address this, I replaced
-        # it with lil_matrix, which offers better efficiency in this context.
-        divergence_matrix = lil_matrix(np.zeros(shape=(np.shape(x))))
-        if type(x) is not csr_matrix:
-            x = csr_matrix(x)
-
-        for i in range(np.shape(x)[0]):
-            for j in range(np.shape(x)[1]):
-                x_ij = x[i, j]
-                x_hat_ij = x_hat[i][j]
-
-                # To avoid errors with log(0)
-                temp_internal_value = self.division(x_ij, x_hat_ij)
-                if temp_internal_value == 0:
-                    divergence_complement = 0
-                else:
-                    divergence_complement = (np.log(temp_internal_value))
-
-                # I convert all possible nan into zero.
-                if math.isnan(x_ij):
-                    x_ij = 0
-                if math.isnan(x_hat_ij):
-                    x_hat_ij = 0
-                # Note that for the complement, there is a possibility of the
-                # divergence being infinite.
-                if math.isnan(divergence_complement) or \
-                        math.isinf(divergence_complement):
-                    divergence_complement = 0
-
-                divergence_value_ij = x_ij * \
-                                      divergence_complement - \
-                                      x_ij + \
-                                      x_hat_ij
-
-                if math.isnan(divergence_value_ij):
-                    divergence_matrix[i, j] = 0
-                else:
-                    divergence_matrix[i, j] = divergence_value_ij
-
-        return divergence_matrix
+        return csr_matrix(_ops.calculate_divergence_sparse(x, x_hat))
 
     def _initialize_matrix(self, size_rows, size_columns,
                            initialized_matrix=None,
