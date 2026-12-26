@@ -597,7 +597,7 @@ class factorization:
             # In case that I have a fixed B matrix
             if fixed_b is None:
                 b = self._initialize_matrix(size_rows=k,
-                                            size_columns=np.shape(x)[1],
+                                            size_columns=np.shape(z)[1],
                                             initialized_matrix=initialized_b,
                                             method=init_method_b)
             else:
