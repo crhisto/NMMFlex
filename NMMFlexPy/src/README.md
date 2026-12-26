@@ -37,6 +37,10 @@ pip install NMMFlex[docs]    # sphinx, for building the documentation
 pip install NMMFlex[dev]     # pytest, pytest-cov, ruff, torch, sphinx
 ```
 
+On Intel Macs, the `torch` and `dev` extras keep numpy below 2,
+because the last PyTorch release built for them (2.2.2) does not work
+with numpy 2.
+
 If you are developing inside this repository, use the pinned dev
 requirements instead:
 

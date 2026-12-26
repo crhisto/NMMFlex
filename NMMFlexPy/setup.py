@@ -15,6 +15,12 @@ def _read_version() -> str:
     return match.group(1)
 
 
+# The last torch built for Intel Macs (2.2.2) does not work with numpy 2.
+TORCH_REQUIRES = [
+    'torch>=2.0',
+    'numpy<2; sys_platform == "darwin" and platform_machine == "x86_64"',
+]
+
 with open(HERE / 'src' / 'README.md', 'r') as f:
     long_description = f.read()
 
@@ -34,14 +40,14 @@ setup(
     packages=find_namespace_packages(where='src'),
     install_requires=(HERE / 'requirements.txt').read_text().splitlines(),
     extras_require={
-        'torch': ['torch>=2.0'],
+        'torch': TORCH_REQUIRES,
         'docs': ['sphinx>=7.0.1'],
         'dev': [
             'pytest>=7.3.1',
             'pytest-cov>=4.1.0',
             'ruff>=0.5.0',
-            'torch>=2.0',
             'sphinx>=7.0.1',
+            *TORCH_REQUIRES,
         ],
     },
     test_suite="tests",

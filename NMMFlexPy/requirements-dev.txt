@@ -3,3 +3,5 @@ pytest>=7.3.1
 pytest-cov>=4.1.0
 ruff>=0.5.0
 torch>=2.0
+# The last torch built for Intel Macs (2.2.2) does not work with numpy 2.
+numpy<2; sys_platform == "darwin" and platform_machine == "x86_64"
