@@ -144,34 +144,41 @@ def calculate_h_new(x, x_hat, w, h):
 
 def calculate_w_new_alpha_beta(x, x_hat, w, h, beta=0.0,
                                 z=None, z_hat=None, b=None,
-                                alpha_regularizer_w=0.0):
+                                alpha_regularizer_w=0.0, gamma=1.0):
     """Vectorized form of ``factorization._calculate_w_new_extended_alpha_beta``.
 
         ratio_x       = X / X̂                  shape (I, J)
         up_first      = ratio_x @ H.T           shape (I, K)
         up_second     = (Z / Ẑ) @ B.T           shape (I, K)   (if beta != 0)
-        up            = up_first + beta * up_second
+        up            = gamma * up_first + beta * up_second
         down_first    = H.sum(axis=1)           shape (K,)
         down_second   = B.sum(axis=1)           shape (K,)     (if beta != 0)
         regularizer   = alpha_reg * W * (1 - W) shape (I, K)   (medecom_soft_binary)
-        down          = down_first[None, :] + beta * down_second[None, :]
-                          + regularizer
+        down          = gamma * down_first[None, :]
+                          + beta * down_second[None, :] + regularizer
         W_new         = W * safe_divide(up, down)
+
+    With gamma == 0 and no Z term there is no data for W, so it is
+    returned unchanged.
 
     Only the ``medecom_soft_binary`` regularizer is implemented because
     that is the only branch the original loop body could ever reach
     (``regularizer_function_type`` was hard-coded to that value).
     """
+    has_z = (beta != 0 and z is not None and z_hat is not None
+             and b is not None)
+    if gamma == 0 and not has_z:
+        return w
+
     ratio_x = B.safe_divide(x, x_hat)
-    up_first = ratio_x @ h.T
-    up = up_first
+    up = gamma * (ratio_x @ h.T)
 
     down_first = B.sum(h, axis=1)
-    down = B.expand_dims(down_first, 0)
+    down = gamma * B.expand_dims(down_first, 0)
 
-    if beta != 0 and z is not None and z_hat is not None and b is not None:
+    if has_z:
         ratio_z = B.safe_divide(z, z_hat)
-        up = up_first + beta * (ratio_z @ b.T)
+        up = up + beta * (ratio_z @ b.T)
         down_second = B.sum(b, axis=1)
         down = down + beta * B.expand_dims(down_second, 0)
 
@@ -183,25 +190,33 @@ def calculate_w_new_alpha_beta(x, x_hat, w, h, beta=0.0,
 
 
 def calculate_h_new_alpha_beta(x, x_hat, w, h, alpha=0.0,
-                                y=None, y_hat=None, a=None):
+                                y=None, y_hat=None, a=None, gamma=1.0):
     """Vectorized form of ``factorization._calculate_h_new_extended_alpha_beta``.
 
         ratio_x   = X / X̂                  shape (I, J)
         up_first  = W.T @ ratio_x           shape (K, J)
         up_second = A.T @ (Y / Ŷ)           shape (K, J)   (if alpha != 0)
-        up        = up_first + alpha * up_second
+        up        = gamma * up_first + alpha * up_second
         down_first  = W.sum(axis=0)         shape (K,)
         down_second = A.sum(axis=0)         shape (K,)     (if alpha != 0)
-        down      = down_first[:, None] + alpha * down_second[:, None]
+        down      = gamma * down_first[:, None] + alpha * down_second[:, None]
         H_new     = H * safe_divide(up, down)
+
+    With gamma == 0 and no Y term there is no data for H, so it is
+    returned unchanged.
     """
+    has_y = (alpha != 0 and y is not None and y_hat is not None
+             and a is not None)
+    if gamma == 0 and not has_y:
+        return h
+
     ratio_x = B.safe_divide(x, x_hat)
-    up = w.T @ ratio_x
+    up = gamma * (w.T @ ratio_x)
 
     down_first = B.sum(w, axis=0)
-    down = B.expand_dims(down_first, 1)
+    down = gamma * B.expand_dims(down_first, 1)
 
-    if alpha != 0 and y is not None and y_hat is not None and a is not None:
+    if has_y:
         ratio_y = B.safe_divide(y, y_hat)
         up = up + alpha * (a.T @ ratio_y)
         down_second = B.sum(a, axis=0)
@@ -284,7 +299,7 @@ def _prep_sparse(*arrays):
 
 def calculate_w_new_alpha_beta_sparse(x, x_hat, w, h, beta=0.0,
                                        z=None, z_hat=None, b=None,
-                                       alpha_regularizer_w=0.0):
+                                       alpha_regularizer_w=0.0, gamma=1.0):
     """Sparse / NaN-tolerant variant of
     ``calculate_w_new_alpha_beta``."""
     x, x_hat, w, h = _prep_sparse(x, x_hat, w, h)
@@ -292,19 +307,20 @@ def calculate_w_new_alpha_beta_sparse(x, x_hat, w, h, beta=0.0,
     return calculate_w_new_alpha_beta(
         x, x_hat, w, h,
         beta=beta, z=z, z_hat=z_hat, b=b,
-        alpha_regularizer_w=alpha_regularizer_w,
+        alpha_regularizer_w=alpha_regularizer_w, gamma=gamma,
     )
 
 
 def calculate_h_new_alpha_beta_sparse(x, x_hat, w, h, alpha=0.0,
-                                       y=None, y_hat=None, a=None):
+                                       y=None, y_hat=None, a=None,
+                                       gamma=1.0):
     """Sparse / NaN-tolerant variant of
     ``calculate_h_new_alpha_beta``."""
     x, x_hat, w, h = _prep_sparse(x, x_hat, w, h)
     y, y_hat, a = _prep_sparse(y, y_hat, a)
     return calculate_h_new_alpha_beta(
         x, x_hat, w, h,
-        alpha=alpha, y=y, y_hat=y_hat, a=a,
+        alpha=alpha, y=y, y_hat=y_hat, a=a, gamma=gamma,
     )
 
 

@@ -130,7 +130,7 @@ def run_deconvolution_multiple(self, x_matrix, y_matrix, z_matrix, k, gamma=1, a
 - `y_matrix (numpy.ndarray)`: Input matrix.
 - `z_matrix (numpy.ndarray)`: Input matrix.
 - `k (numpy.ndarray)`: The Rank used for deconvolution.
-- `gamma (float, optional)`: The gamma parameter value. Default is 1.
+- `gamma (float, optional)`: Weight of the X term in the W and H updates and in the total divergence. 0 ignores X. Default is 1.
 - `alpha (float, optional)`: The alpha parameter value. Default is 0.0.
 - `beta (float, optional)`: The beta parameter value. Default is 0.0.
 - `delta_threshold (float, optional)`: The convergence threshold for stopping the deconvolution iterations. Default is 1e-10.

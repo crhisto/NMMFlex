@@ -372,7 +372,9 @@ class factorization:
             y_matrix (numpy.ndarray, optional): Input matrix.
             z_matrix (numpy.ndarray, optional): Input matrix.
             k (int): The rank used for deconvolution.
-            gamma (float, optional): The gamma parameter value. Default is 1.
+            gamma (float, optional): Weight of the X term in the W and H
+                updates and in the total divergence. 0 ignores X. Default is
+                1.
             alpha (float, optional): The alpha parameter value. Default is 0.0.
             beta (float, optional): The beta parameter value. Default is 0.0.
             delta_threshold (float, optional): The convergence threshold for
@@ -813,7 +815,7 @@ class factorization:
                         x, x_hat, w, h, alpha,
                         y, y_hat, a, proportion_constraint_h,
                         self.is_model_sparse,
-                        h_mask_fixed)
+                        h_mask_fixed, gamma=gamma)
                 # I will calculate the new A matrix if there is not fixed
                 # matrix.
                 if fixed_a is None:
@@ -825,7 +827,7 @@ class factorization:
                 h_new = self._calculate_h_new_extended_alpha_beta_generic(
                     x, x_hat, w, h, alpha, None, None, None,
                     proportion_constraint_h, self.is_model_sparse,
-                    h_mask_fixed)
+                    h_mask_fixed, gamma=gamma)
 
             if beta != 0:
                 # Calculate the new values for the w and h matrices
@@ -835,7 +837,7 @@ class factorization:
                         alpha_regularizer_w, self.is_model_sparse,
                         constraint_type_w, constraint_value_w,
                         scale_w_unfixed_col=scale_w_unfixed_col,
-                        w_mask_fixed=w_mask_fixed
+                        w_mask_fixed=w_mask_fixed, gamma=gamma
                     )
 
                 if fixed_b is None:
@@ -848,7 +850,7 @@ class factorization:
                     alpha_regularizer_w, self.is_model_sparse,
                     constraint_type_w, constraint_value_w,
                     scale_w_unfixed_col=scale_w_unfixed_col,
-                    w_mask_fixed=w_mask_fixed
+                    w_mask_fixed=w_mask_fixed, gamma=gamma
                 )
 
             # Assign the new values to the original variables w and h if there
@@ -1360,7 +1362,8 @@ class factorization:
                                                      constraint_type_w=None,
                                                      constraint_value_w=None,
                                                      scale_w_unfixed_col='partial',
-                                                     w_mask_fixed=None):
+                                                     w_mask_fixed=None,
+                                                     gamma=1.0):
         """
         This function calculates a new 'w' matrix using a generic variant of an
         extended update rule that could be applied in algorithms such as
@@ -1434,11 +1437,11 @@ class factorization:
         if is_sparse:
             w_new = self._calculate_w_new_extended_alpha_beta_sparse(
                 x, x_hat, w, h, beta, z, z_hat,
-                b, regularize_w, alpha_regularizer_w)
+                b, regularize_w, alpha_regularizer_w, gamma)
         else:
             w_new = self._calculate_w_new_extended_alpha_beta(
                 x, x_hat, w, h, beta, z, z_hat,
-                b, regularize_w, alpha_regularizer_w)
+                b, regularize_w, alpha_regularizer_w, gamma)
 
         # Checking if there is a constraint for the W
         if constraint_type_w is not None:
@@ -1594,7 +1597,8 @@ class factorization:
 
     def _calculate_w_new_extended_alpha_beta(self, x, x_hat, w, h, beta,
                                              z, z_hat, b, regularize_w,
-                                             alpha_regularizer_w=0):
+                                             alpha_regularizer_w=0,
+                                             gamma=1.0):
         """
         This function calculates a new 'w' matrix using a comprehensive
         extended update rule that could be applied in algorithms such as
@@ -1654,7 +1658,7 @@ class factorization:
         w_new = _ops.calculate_w_new_alpha_beta(
             x, x_hat, w, h,
             beta=beta, z=z, z_hat=z_hat, b=b,
-            alpha_regularizer_w=alpha_regularizer_w,
+            alpha_regularizer_w=alpha_regularizer_w, gamma=gamma,
         )
 
         if regularize_w is not None:
@@ -1667,7 +1671,8 @@ class factorization:
     def _calculate_w_new_extended_alpha_beta_sparse(self, x, x_hat, w, h,
                                                     beta, z, z_hat, b,
                                                     regularize_w,
-                                                    alpha_regularizer_w=0):
+                                                    alpha_regularizer_w=0,
+                                                    gamma=1.0):
         """
         This function calculates a new 'w' matrix using a comprehensive
         extended update rule designed for sparse matrices. The rule involves
@@ -1726,7 +1731,7 @@ class factorization:
         w_new = _ops.calculate_w_new_alpha_beta_sparse(
             x, x_hat, w, h,
             beta=beta, z=z, z_hat=z_hat, b=b,
-            alpha_regularizer_w=alpha_regularizer_w,
+            alpha_regularizer_w=alpha_regularizer_w, gamma=gamma,
         )
 
         if regularize_w is not None:
@@ -2032,7 +2037,8 @@ class factorization:
                                                      alpha, y, y_hat, a,
                                                      proportion_constraint,
                                                      is_sparse,
-                                                     h_mask_fixed=None):
+                                                     h_mask_fixed=None,
+                                                     gamma=1.0):
         """
         This function calculates an updated version of the matrix 'h'
         considering an additional constraint on 'alpha' and potentially dealing
@@ -2086,11 +2092,11 @@ class factorization:
         if is_sparse:
             h_new = self._calculate_h_new_extended_alpha_beta_sparse(
                 x, x_hat, w, h,
-                alpha, y, y_hat, a)
+                alpha, y, y_hat, a, gamma)
         else:
             h_new = self._calculate_h_new_extended_alpha_beta(
                 x, x_hat, w, h,
-                alpha, y, y_hat, a)
+                alpha, y, y_hat, a, gamma)
 
         # If I need to calculate proportions I will do with the final H matrix
         if proportion_constraint:
@@ -2101,7 +2107,7 @@ class factorization:
 
     # TODO: Check again the regularization model for H.
     def _calculate_h_new_extended_alpha_beta(self, x, x_hat, w, h, alpha,
-                                             y, y_hat, a):
+                                             y, y_hat, a, gamma=1.0):
         """
         This function calculates an updated version of the matrix 'h' given the
         constraints of the 'alpha' parameter. It is a specialized version of
@@ -2144,11 +2150,12 @@ class factorization:
 
         return _ops.calculate_h_new_alpha_beta(
             x, x_hat, w, h,
-            alpha=alpha, y=y, y_hat=y_hat, a=a,
+            alpha=alpha, y=y, y_hat=y_hat, a=a, gamma=gamma,
         )
 
     def _calculate_h_new_extended_alpha_beta_sparse(self, x, x_hat, w, h,
-                                                    alpha, y, y_hat, a):
+                                                    alpha, y, y_hat, a,
+                                                    gamma=1.0):
         """
         Calculates the new values for matrix H based on X, X_hat, W, H, Y,
         Y_hat, A, and alpha for sparse inputs. This is part of the update rules
@@ -2194,7 +2201,7 @@ class factorization:
 
         return _ops.calculate_h_new_alpha_beta_sparse(
             x, x_hat, w, h,
-            alpha=alpha, y=y, y_hat=y_hat, a=a,
+            alpha=alpha, y=y, y_hat=y_hat, a=a, gamma=gamma,
         )
 
     def _calculate_a_new_extended_generic(self, y, y_hat, a, h, is_sparse,
