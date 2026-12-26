@@ -1,3 +1,5 @@
+[![Rust package](https://github.com/crhisto/NMMFlex/actions/workflows/rust.yml/badge.svg)](https://github.com/crhisto/NMMFlex/actions/workflows/rust.yml)
+
 <!-- PROJECT LOGO -->
 <br />
 <div align="center">

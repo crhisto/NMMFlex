@@ -1,4 +1,6 @@
 [![Python package](https://github.com/crhisto/NMMFlex/actions/workflows/python-app.yml/badge.svg)](https://github.com/crhisto/NMMFlex/actions/workflows/python-app.yml)
+[![Go package](https://github.com/crhisto/NMMFlex/actions/workflows/go.yml/badge.svg)](https://github.com/crhisto/NMMFlex/actions/workflows/go.yml)
+[![Rust package](https://github.com/crhisto/NMMFlex/actions/workflows/rust.yml/badge.svg)](https://github.com/crhisto/NMMFlex/actions/workflows/rust.yml)
 
 # NMMFlex: A Comprehensive Non-negative Multiple Matrix Factorization (NMMF) Solution
 

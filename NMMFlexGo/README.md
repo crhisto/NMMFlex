@@ -1,3 +1,5 @@
+[![Go package](https://github.com/crhisto/NMMFlex/actions/workflows/go.yml/badge.svg)](https://github.com/crhisto/NMMFlex/actions/workflows/go.yml)
+
 <!-- PROJECT LOGO -->
 <br />
 <div align="center">
