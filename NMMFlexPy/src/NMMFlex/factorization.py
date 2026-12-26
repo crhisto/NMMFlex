@@ -1532,7 +1532,7 @@ class factorization:
                 new_column_values[~column_mask_pattern] = partial_data_scaled
 
                 # Add the partial data of the known columns
-                scaled_data_w_complete[:, known_column_index] = new_column_values
+                scaled_data_w_complete[:, [column]] = new_column_values
 
             mask_with_unknown = ~w_mask_fixed
         elif known_scaled_type == 'complete' and count_false_known_column > 0:
