@@ -352,7 +352,7 @@ class factorization:
                                    partial_h_fixed=None,
                                    w_mask_fixed=None,
                                    h_mask_fixed=None,
-                                   scale_w_unfixed_col='partial',
+                                   scale_w_unfixed_col=None,
                                    batches_partial_fixed=1,
                                    constraint_type_w=None,
                                    constraint_value_w=None,
@@ -429,9 +429,12 @@ class factorization:
             h_mask_fixed (np.ndarray, optional): A mask matrix for H defining
                 the positions that are fixed with TRUE values. If None, no
                 mask is applied. Defaults to None.
-            scale_w_unfixed_col (String, optional): Whether to apply a
-                scale constraint to the unfixed columns in matrix W.
-            Default is partial but can be complete, just_unknown or None.
+            scale_w_unfixed_col (String, optional): How to scale the unknown
+                values of W when only part of W is known: 'partial',
+                'complete' or 'just_unknown'. All of them divide by the root
+                mean square, which only fits if the known columns were scaled
+                that way too. Default is None, which keeps W in the units of
+                X.
             batches_partial_fixed (int, optional): Defines the number of
                 batches where the procedure will inject again the partially
                 fixed matrices. Defaults to 1.
@@ -2666,7 +2669,8 @@ class factorization:
 
         # If there is a matrix with initialization values.
         if initialized_matrix is not None:
-            new_matrix = initialized_matrix
+            # A copy, because known values are written into it later.
+            new_matrix = np.array(initialized_matrix)
         else:
             if method == 'random_based.uniform':
                 # The python function rand:

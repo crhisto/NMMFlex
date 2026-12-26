@@ -7,6 +7,9 @@ __pycache__/
 build/
 dist/
 
+# Rust
+NMMFlexRust/target/
+
 # Virtual envs
 .venv/
 venv/
@@ -18,3 +21,4 @@ htmlcov/
 
 # macOS
 .DS_Store
+benchmarks/data/

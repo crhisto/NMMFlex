@@ -19,8 +19,15 @@ The NMMF algorithm excels at factoring a specified matrix into two non-negative 
     <img src="images/NMMFlex_matrix.jpg" alt="Logo" width="500" height="300">
 </div>
 
-This repository hosts the Python implementation:
-- **NMMFlexPy**: A Python native version of the NMMF algorithm. It provides a flexible and efficient implementation for performing matrix factorization with non-negativity constraints. The code is written in Python and can be easily integrated into your projects.
+## Languages
+The same model is available in several languages. The Go and Rust versions are tested against the answers of the Python package.
+
+| Language | Where | When to use it |
+|---|---|---|
+| Python | [NMMFlexPy](NMMFlexPy/src) | The reference version, with every feature, grid search and an optional PyTorch backend. |
+| R | [DecoFlex](https://github.com/crhisto/DecoFlex) (separate project) | Cell-type deconvolution from R. It runs the Python package through `reticulate`. |
+| Go | [NMMFlexGo](NMMFlexGo) | Inside Go programs, using only the standard library. |
+| Rust | [NMMFlexRust](NMMFlexRust) | The fastest version, without dependencies. |
 
 <!-- Diagram with NMMFlexPy -->
 <br />
@@ -39,13 +46,48 @@ on top of it. If you want to use the algorithm from R, start there.
     <img src="images/NMMFlexR.png" alt="DecoFlex (R interface)" width="300" height="150">
 </div>
 
+[**NMMFlexGo**](NMMFlexGo) is the same model written in Go, using only the
+standard library. It gives the same answers as NMMFlexPy and is 4 to 6 times
+faster on medium and larger problems. If you want to use the algorithm from Go,
+start there.
+
+<!-- Diagram with NMMFlexGo -->
+<br />
+<div align="center">
+    <img src="images/NMMFlexGo.png" alt="NMMFlexGo" width="344" height="150">
+</div>
+
+[**NMMFlexRust**](NMMFlexRust) is the same model written in Rust, without
+dependencies. It gives the same answers as NMMFlexPy and is the fastest version,
+7 to 10 times faster on medium and larger problems. If you want to use the
+algorithm from Rust, start there.
+
+<!-- Diagram with NMMFlexRust -->
+<br />
+<div align="center">
+    <img src="images/NMMFlexRust.png" alt="NMMFlexRust" width="396" height="150">
+</div>
+
 The algorithm factorizes a given matrix into two non-negative matrices that approximate the original matrix. NMMF has proven effective in various applications such as deconvolution of omic data (see [DecoFlex](https://github.com/crhisto/DecoFlex)), image processing, recommendation systems, and text mining.
 
 ## Installation and Guidance
 - [NMMFlexPy](NMMFlexPy/src): Python implementation — see the package README for installation and usage examples.
+- [NMMFlexGo](NMMFlexGo): Go implementation — see its README for installation, usage and differences from Python.
+- [NMMFlexRust](NMMFlexRust): Rust implementation — see its README for installation, usage and differences from Python.
 - [DecoFlex](https://github.com/crhisto/DecoFlex): R interface and deconvolution workflow — installation instructions live in that repository.
 
 Please navigate to the specific README files in these subdirectories for step-by-step installation guidelines and detailed usage instructions.
+
+## Benchmarks
+Median seconds for the same factorization, from the same starting values, using every CPU (4 cores). All versions give the same result.
+
+| Problem | Python | R (DecoFlex) | Go | Rust |
+|---|---:|---:|---:|---:|
+| 5000 × 200, 50 iterations | 1.55 | 1.93 | 0.40 | 0.23 |
+| Same, with 30% zeros | 6.78 | 6.70 | 0.36 | 0.22 |
+| 20000 × 300, 20 iterations | 4.74 | 5.42 | 0.98 | 0.55 |
+
+On medium and larger problems, Rust is 7 to 10 times faster than Python and Go 4 to 6 times; with zeros or missing values, 30 and 19 times. Using the package through R adds a small cost per call for copying the data, which does not grow with the number of iterations. On data made from known factors, every version recovers W, H, A and B from X, Y and Z, and on real tissues mixed in a lab the proportions are off by 0.04 on average when W is known. The checks also cover W or H known only in part. See [BENCHMARKS.md](BENCHMARKS.md) for the plots, the accuracy checks, the method and how to run it yourself.
 
 ## Citing our Work
 If this NMMF implementation proves valuable for your research or projects, we kindly ask you to cite the original work in your publications and also our publication, as per the following:
