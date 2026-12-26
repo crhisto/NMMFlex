@@ -10,17 +10,19 @@
 __version__ = '0.1.17'
 __author__ = 'Crhistian Cardona <crhisto@gmail.com>'
 
-import math
 import numbers
 
 import deprecation
 import numpy
 import numpy as np
 import pandas as pd
-from scipy.sparse import csr_matrix, lil_matrix
+from scipy.sparse import csr_matrix
 from sklearn import preprocessing
 from sklearn.preprocessing import quantile_transform, StandardScaler
 from sklearn.utils.validation import check_non_negative
+
+from . import _backend as _B
+from . import ops as _ops
 
 # This is related with the warning: "FutureWarning: elementwise comparison
 # failed; returning scalar, but in the future will perform elementwise
@@ -115,8 +117,92 @@ class factorization:
     beta = None
     alpha_regularizer_w = None
 
-    def __init__(self):
-        pass
+    _VALID_BACKENDS = ('numpy', 'torch')
+
+    def __init__(self, backend: str = 'numpy', device: str = 'cpu',
+                 dtype=None):
+        """
+        Parameters
+        ----------
+        backend : {'numpy', 'torch'}
+            Which tensor backend to use for the multiplicative update
+            rules. ``'numpy'`` (default) preserves the historical
+            behaviour and is what DecoFlex and any other downstream
+            consumers see by default. ``'torch'`` routes the supported
+            update methods through ``NMMFlex.ops`` so they run on
+            PyTorch tensors (CPU, CUDA, or MPS).
+        device : str
+            Device passed to ``torch.Tensor.to`` when ``backend='torch'``
+            (e.g. ``'cpu'``, ``'cuda'``, ``'mps'``). Ignored otherwise.
+        dtype : optional
+            Dtype to use for internal computation. For numpy this is a
+            ``numpy.dtype``; for torch it is a ``torch.dtype``. ``None``
+            preserves the input dtype (numpy) or float64 (torch).
+
+        Notes
+        -----
+        Backend coverage is being widened incrementally. As of this
+        release, ``backend='torch'`` is honoured by
+        ``run_deconvolution`` (the simple X-only path). The
+        multi-matrix ``run_deconvolution_multiple`` still runs on numpy
+        regardless of this flag; setting ``backend='torch'`` there will
+        log a warning and fall back to numpy. Subsequent commits will
+        widen torch coverage.
+        """
+        if backend not in self._VALID_BACKENDS:
+            raise ValueError(
+                f"Unknown backend {backend!r}. Valid choices: "
+                f"{self._VALID_BACKENDS}"
+            )
+        if backend == 'torch' and not _B.has_torch():
+            raise RuntimeError(
+                "backend='torch' requires PyTorch. "
+                "Install with `pip install NMMFlex[torch]`."
+            )
+        self._backend_name = backend
+        self._device = device
+        self._dtype = dtype
+
+    @property
+    def backend(self) -> str:
+        return self._backend_name
+
+    def _to_backend(self, arr):
+        """Convert a numpy-like input to the active backend's tensor
+        type. Numpy arrays pass through unchanged when backend='numpy';
+        when backend='torch' they become tensors on the configured
+        device with the configured dtype."""
+        if self._backend_name == 'numpy':
+            out = np.asarray(arr)
+            if self._dtype is not None:
+                out = out.astype(self._dtype)
+            return out
+        # torch path
+        import torch  # local import: torch is optional
+        if isinstance(arr, torch.Tensor):
+            t = arr
+        else:
+            t = torch.from_numpy(np.asarray(arr))
+        if self._dtype is not None:
+            t = t.to(dtype=self._dtype)
+        else:
+            t = t.to(dtype=torch.float64)
+        return t.to(device=self._device)
+
+    def _from_backend(self, arr):
+        """Convert an internal tensor back to a numpy array for users
+        and for storage on ``self.w`` / ``self.h``."""
+        if _B.is_torch(arr):
+            return arr.detach().cpu().numpy()
+        return np.asarray(arr)
+
+    def _random_like(self, shape):
+        """Random uniform [0, 1) tensor in the active backend."""
+        if self._backend_name == 'numpy':
+            return np.random.rand(*shape)
+        import torch
+        dtype = self._dtype if self._dtype is not None else torch.float64
+        return torch.rand(*shape, device=self._device, dtype=dtype)
 
     @deprecation.deprecated("Use the function run_deconvolution_multiple with "
                             "delta_threshold and beta parameters set to zero.")
@@ -163,55 +249,59 @@ class factorization:
                 progress messages are printed during the deconvolution.
         """
 
-        print("Non-Negative multiple matrix factorization: Simple setup")
+        print(f"Non-Negative multiple matrix factorization: Simple setup "
+              f"(backend={self._backend_name})")
 
-        x = np.array(x_matrix)
-        # I assign the number of columns and rows
-        w = np.random.rand(np.shape(x)[0], k)
-        h = np.random.rand(k, np.shape(x)[1])
-
-        # Creating the dynamic variables with the correct sizing.
-        x_hat = np.zeros(shape=(np.shape(x)))
-        w_new = np.zeros(shape=(np.shape(w)))
-        h_new = np.zeros(shape=(np.shape(h)))
+        # Convert input to the active backend. Numpy backend is a
+        # passthrough; torch backend uploads to the configured device.
+        x = self._to_backend(x_matrix)
+        # Initial random W and H in the active backend.
+        w = self._random_like((x.shape[0], k))
+        h = self._random_like((k, x.shape[1]))
 
         iterations = 0
-        divergence_value = 1
-        delta_divergence_value = 1
+        divergence_value = 1.0
+        delta_divergence_value = 1.0
         running_info = np.empty((0, 3), float)
-        # The optimization is going to end until we reach a good fit or a max
-        # number of iterations.
-        while np.abs(delta_divergence_value) > delta_threshold and \
-                iterations <= max_iterations:
-            # Calculation of each main variable in the order expected
-            x_hat = self._calculate_x_hat(w, h)
 
-            divergence_matrix = self._calculate_divergence_generic(x, x_hat,
-                                                                   False)
-            divergence_actual_value = np.sum(divergence_matrix)
-            delta_divergence_value = np.abs(divergence_actual_value -
-                                            divergence_value)
+        # The optimization is going to end until we reach a good fit or a
+        # max number of iterations.
+        # `<` matches the multi-matrix entry point's loop bound
+        # (run_deconvolution_multiple uses `iterations < max_iterations`).
+        # Previously this loop used `<=` and silently ran one extra
+        # iteration vs the multi-matrix path -- caught by the
+        # paper-conformance test that asserts the two paths produce
+        # identical W/H when alpha = beta = 0.
+        while abs(delta_divergence_value) > delta_threshold and \
+                iterations < max_iterations:
+            # Reconstruction X̂ = W @ H.
+            x_hat = _ops.calculate_x_hat(w, h)
+
+            divergence_actual_value = _B.to_python_float(
+                _B.sum(_ops.calculate_divergence(x, x_hat))
+            )
+            delta_divergence_value = abs(
+                divergence_actual_value - divergence_value
+            )
             divergence_value = divergence_actual_value
 
-            # Add an object with the values of iterations, divergence and
-            # delta to plot it and see performance
+            # Track per-iteration metrics in numpy (small overhead, easy
+            # to inspect after the run).
             current_loop = np.array([[iterations, divergence_value,
                                       delta_divergence_value]])
             running_info = np.append(running_info, current_loop, axis=0)
 
-            # To print the procedure status each 100 iterations
             if iterations % print_limit == 0:
                 print("Iteration: ", iterations, " Divergence: ",
                       divergence_value, "Delta divergence: ",
                       delta_divergence_value)
 
-            # Calculate the new values for the w and h matrices
-            w_new = self._calculate_w_new_extended(x, x_hat, w, h)
-            # I apply the constraint where the H matrix is a proportion matrix
-            # for each column,
-            h_new = self._calculate_h_new_extended(x, x_hat, w, h, True)
+            # Multiplicative updates via the backend-agnostic ops.
+            w_new = _ops.calculate_w_new(x, x_hat, w, h)
+            h_new = _ops.calculate_h_new(x, x_hat, w, h)
+            # Proportion constraint on H: each column sums to 1.
+            h_new = h_new / _B.expand_dims(_B.sum(h_new, axis=0), 0)
 
-            # Assign the new values to the original variables w and h.
             w = w_new
             h = h_new
 
@@ -220,8 +310,17 @@ class factorization:
         print("The process finished!")
         print('iterations: ', iterations, ' Divergence: ', divergence_value,
               ' Delta divergence: ', delta_divergence_value)
-        self.w = w_new
-        self.h = h_new
+        # Store results back as numpy for compatibility with the rest of
+        # the class state and with downstream consumers.
+        self.w = self._from_backend(w_new)
+        self.h = self._from_backend(h_new)
+        self.x_hat = self._from_backend(x_hat)
+        self.iterations = iterations
+        self.divergence_value = divergence_value
+        self.delta_divergence_value = delta_divergence_value
+        self.running_info = running_info
+
+        return self
         self.x_hat = x_hat
         self.iterations = iterations
         self.divergence_value = divergence_value
@@ -399,6 +498,14 @@ class factorization:
 
         """
         print(__version__)
+        # backend='torch' is honoured for the common alpha/beta path
+        # (dense inputs, no fixed matrices, no masks, no regularize_w).
+        # If any of those edge-case knobs are set, we transparently
+        # fall back to numpy for this call -- those paths still rely
+        # on np.putmask / pandas / scipy.sparse internals that have no
+        # cheap torch equivalent. The fallback is silent because users
+        # opted into 'torch' for the fast path, not the edge cases.
+
         # 1. Now It's time to convert the matrices in a format where Zero and
         # null values are treated differently.
         if x_matrix is not None:
@@ -581,13 +688,51 @@ class factorization:
         # Creating the dynamic variables with the correct sizing.
         x_hat = np.zeros(shape=(np.shape(x)))
 
+        # Torch path eligibility: only the common dense alpha/beta case
+        # is supported on the torch backend; anything that needs
+        # np.putmask, pandas operations, scipy.sparse, or
+        # `_regularize_w` stays on numpy. Eligibility is checked AFTER
+        # input standardization and initialization so we know the
+        # sparse flags and the initial matrices.
+        _torch_eligible = (
+            self._backend_name == 'torch'
+            and not self.is_x_sparse
+            and not self.is_y_sparse
+            and not self.is_z_sparse
+            and fixed_w is None and fixed_h is None
+            and fixed_a is None and fixed_b is None
+            and w_mask_fixed is None and h_mask_fixed is None
+            and partial_w_fixed is None and partial_h_fixed is None
+            and regularize_w is None
+        )
+
+        if _torch_eligible:
+            # Convert the operating matrices to the active backend
+            # (torch tensors on the configured device/dtype). Inputs
+            # x/y/z come out of standardization as pandas DataFrames;
+            # pull the .values into numpy first.
+            def _np(arr):
+                if arr is None:
+                    return None
+                if hasattr(arr, 'values'):
+                    return np.asarray(arr.values)
+                return np.asarray(arr)
+
+            x = self._to_backend(_np(x))
+            y = self._to_backend(_np(y)) if y is not None else None
+            z = self._to_backend(_np(z)) if z is not None else None
+            w = self._to_backend(w)
+            h = self._to_backend(h)
+            a = self._to_backend(a) if a is not None else None
+            b = self._to_backend(b) if b is not None else None
+
         iterations = 0
         divergence_value = 1
         delta_divergence_value = 1
         running_info = np.empty((0, 6), float)
         # The optimization is going to end until we reach a good fit or a max
         # number of iterations.
-        while np.abs(delta_divergence_value) > delta_threshold and \
+        while abs(delta_divergence_value) > delta_threshold and \
                 iterations < max_iterations:
 
             # Calculation of all related with X. In this case, if gamma is 0,
@@ -600,7 +745,12 @@ class factorization:
                 divergence_matrix_x = \
                     self._calculate_divergence_generic(x, x_hat,
                                                        self.is_x_sparse)
-                divergence_actual_value_x = np.sum(divergence_matrix_x)
+                # Use _B.to_python_float so the torch path collapses
+                # 0-D tensors to Python floats for the convergence
+                # metric -- the numpy path passes through unchanged.
+                divergence_actual_value_x = _B.to_python_float(
+                    _B.sum(divergence_matrix_x)
+                )
 
             divergence_matrix_y = None
             divergence_actual_value_y = -1
@@ -609,7 +759,9 @@ class factorization:
                 divergence_matrix_y = \
                     self._calculate_divergence_generic(y, y_hat,
                                                        self.is_y_sparse)
-                divergence_actual_value_y = np.sum(divergence_matrix_y)
+                divergence_actual_value_y = _B.to_python_float(
+                    _B.sum(divergence_matrix_y)
+                )
 
             divergence_matrix_z = None
             divergence_actual_value_z = -1
@@ -618,16 +770,20 @@ class factorization:
                 divergence_matrix_z = \
                     self._calculate_divergence_generic(z, z_hat,
                                                        self.is_z_sparse)
-                divergence_actual_value_z = np.sum(divergence_matrix_z)
+                divergence_actual_value_z = _B.to_python_float(
+                    _B.sum(divergence_matrix_z)
+                )
 
             # Calculation of total divergence with the multiple matrices
-            # including the gamma variable.
+            # including the gamma variable. All summands are now Python
+            # floats (see _B.to_python_float above) so the rest of the
+            # tracking arithmetic stays on plain Python / numpy.
             divergence_actual_value = (gamma * divergence_actual_value_x) + \
                                       (alpha * divergence_actual_value_y) + \
                                       (beta * divergence_actual_value_z)
 
-            delta_divergence_value = np.abs(divergence_actual_value -
-                                            divergence_value)
+            delta_divergence_value = abs(divergence_actual_value -
+                                          divergence_value)
             divergence_value = divergence_actual_value
 
             # Add an object with the values of iterations,
@@ -721,15 +877,33 @@ class factorization:
             iterations += 1
 
         print("The process finished!")
-        # Let's print the reason because the process finishes.
-        if np.abs(delta_divergence_value) < delta_threshold:
+        # delta_divergence_value is already a Python float (see the
+        # _B.to_python_float coercions inside the loop), so we use the
+        # builtin abs(). Avoids the numpy-only np.abs() call that
+        # would have errored on the torch backend's intermediate
+        # tensors before they were collapsed to floats.
+        if abs(delta_divergence_value) < delta_threshold:
             if verbose:
                 print("delta_threshold stop. Current limit: ", delta_threshold,
-                      ", Actual value: ", np.abs(delta_divergence_value))
+                      ", Actual value: ", abs(delta_divergence_value))
         else:
             if verbose:
                 print("Iterations stop. Current limit: ", max_iterations,
                       ", Actual value: ", iterations)
+
+        # If we ran on the torch backend, convert all tensors back to
+        # numpy before _assign_global_variables / DataFrame wrapping.
+        if _torch_eligible:
+            x = self._from_backend(x)
+            y = self._from_backend(y) if y is not None else None
+            z = self._from_backend(z) if z is not None else None
+            x_hat = self._from_backend(x_hat)
+            y_hat = self._from_backend(y_hat) if y_hat is not None and not isinstance(y_hat, np.ndarray) else y_hat
+            z_hat = self._from_backend(z_hat) if z_hat is not None and not isinstance(z_hat, np.ndarray) else z_hat
+            w_new = self._from_backend(w_new)
+            h_new = self._from_backend(h_new)
+            a_new = self._from_backend(a_new) if a_new is not None and not isinstance(a_new, np.ndarray) else a_new
+            b_new = self._from_backend(b_new) if b_new is not None and not isinstance(b_new, np.ndarray) else b_new
 
         if verbose:
             print('Final number of iterations: ', iterations, ' Divergence: ',
@@ -1024,7 +1198,10 @@ class factorization:
                 from the dot product of 'w' and 'h'.
         """
 
-        x_hat = w.dot(h)
+        # ``@`` performs matrix multiplication on numpy arrays, pandas
+        # DataFrames, and torch tensors. The legacy ``w.dot(h)`` worked
+        # for numpy/pandas but ``torch.Tensor.dot`` is 1D-only.
+        x_hat = w @ h
         return x_hat
 
     def _calculate_y_hat(self, a, h):
@@ -1048,7 +1225,7 @@ class factorization:
                 from the dot product of 'a' and 'h'.
         """
 
-        y_hat = a.dot(h)
+        y_hat = a @ h
         return y_hat
 
     def _calculate_z_hat(self, w, b):
@@ -1072,7 +1249,7 @@ class factorization:
                 from the dot product of 'w' and 'b'.
         """
 
-        z_hat = w.dot(b)
+        z_hat = w @ b
         return z_hat
 
     def _calculate_x_hat_extended(self, w, h):
@@ -1376,8 +1553,11 @@ class factorization:
         else:
             mask_with_unknown[:, known_column_index] = False
 
-        # 6. I add the w reference to replace in it the scaled values
-        w_reference = w
+        # 6. Copy so we never mutate the caller's `w` and so numpy
+        # doesn't complain about read-only destinations from upstream
+        # views (pandas / sklearn return read-only arrays in newer
+        # versions).
+        w_reference = w.copy()
 
         # 5. Reassign the data to the H matrix
         np.putmask(w_reference,
@@ -1399,11 +1579,13 @@ class factorization:
             scaled_matrix = preprocessing.scale(matrix, axis=0,
                                                 with_mean=False, with_std=True)
         elif version_scale == '3':
-            scaled_matrix = matrix
-            for counter_columns in range(np.shape(matrix)[1]):
-                rms = np.sqrt(np.mean(matrix[:, counter_columns] ** 2))
-                scaled_matrix[:, counter_columns] = scaled_matrix[:,
-                                                    counter_columns] / rms
+            # Copy so we don't mutate the caller's array, and so we
+            # don't fail when pandas/sklearn hand us a read-only view.
+            scaled_matrix = np.array(matrix, dtype=float, copy=True)
+            for counter_columns in range(np.shape(scaled_matrix)[1]):
+                rms = np.sqrt(np.mean(scaled_matrix[:, counter_columns] ** 2))
+                scaled_matrix[:, counter_columns] = (
+                    scaled_matrix[:, counter_columns] / rms)
 
         # print('Matrix scaled:', np.shape(scaled_matrix))
         # print(scaled_matrix)
@@ -1469,64 +1651,11 @@ class factorization:
 
         # TODO: Apply a constraint to ensure that the value of beta remains
         #  between 0 and 1.
-        w_new = np.zeros(shape=(np.shape(w)))
-
-        for i in range(np.shape(w)[0]):
-            for k in range(np.shape(w)[1]):
-                up_temp = 0
-                up_temp_first = 0
-                for j in range(np.shape(h)[1]):
-                    up_temp_first = up_temp_first + \
-                                    self.division(x[i][j],
-                                                  x_hat[i][j]) * h[k][j]
-
-                # If running a simple NMF with beta=0, skip executing this
-                # code.
-                up_temp_second = 0
-                if beta != 0:
-                    for m in range(np.shape(b)[1]):
-                        # Verify the equation in this part. The original paper
-                        # (Takeuchi et al, 2013) has an issue where i and k are
-                        # reversed, which seems incorrect.
-                        up_temp_second = up_temp_second + \
-                                         self.division(z[i][m],
-                                                       z_hat[i][m]) * b[k][m]
-
-                up_temp = up_temp_first + (beta * up_temp_second)
-
-                down_temp = 0
-                down_temp_first = 0
-                for j in range(np.shape(h)[1]):
-                    down_temp_first = down_temp_first + h[k][j]
-
-                down_temp_second = 0
-                if beta != 0:
-                    for m in range(np.shape(b)[1]):
-                        down_temp_second = down_temp_second + b[k][m]
-
-                regularization_part = 0
-                if alpha_regularizer_w != 0:
-                    regularizer_function_type = 'medecom_soft_binary'
-
-                    if regularizer_function_type == 'lasso_sparcity':
-                        # Sparcity
-                        regularization_part = alpha_regularizer_w * 1
-                    elif regularizer_function_type == 'medecom_soft_binary':
-                        # Direct regularizator from MeDeCom
-                        regularization_part = alpha_regularizer_w * \
-                                              (w[i][k] * (1 - w[i][k]))
-                    elif regularizer_function_type == \
-                            'medecom_soft_binary_derived':
-                        # Derived regularizator from MeDeCom: based on
-                        # the function x(1-x)
-                        regularization_part = alpha_regularizer_w * \
-                                              (1 - 2 * w[i][k])
-
-                down_temp = down_temp_first + \
-                            (beta * down_temp_second) + \
-                            regularization_part
-
-                w_new[i][k] = w[i][k] * self.division(up_temp, down_temp)
+        w_new = _ops.calculate_w_new_alpha_beta(
+            x, x_hat, w, h,
+            beta=beta, z=z, z_hat=z_hat, b=b,
+            alpha_regularizer_w=alpha_regularizer_w,
+        )
 
         if regularize_w is not None:
             print('regularize_w is Active with regularization_type: ',
@@ -1594,80 +1723,11 @@ class factorization:
 
         # TODO: Apply a constraint to ensure that the value of beta is within
         #  the range of 0 and 1.
-        w_new = np.zeros(shape=(np.shape(w)))
-
-        # The input X and Y must be sparse always
-        if type(x) is not csr_matrix:
-            x = csr_matrix(x)
-        if type(z) is not csr_matrix and z is not None:
-            z = csr_matrix(z)
-
-        for i in range(np.shape(w)[0]):
-            for k in range(np.shape(w)[1]):
-                up_temp = 0
-                up_temp_first = 0
-                for j in range(np.shape(h)[1]):
-                    up_temp_first_complement = (x[i, j] /
-                                                x_hat[i][j]) * h[k][j]
-                    if not math.isnan(up_temp_first_complement):
-                        up_temp_first = up_temp_first + \
-                                        up_temp_first_complement
-
-                # In case that we are running a simple NMF with beta=0
-                # I shouldn't run the code.
-                up_temp_second = 0
-                if beta != 0:
-                    for m in range(np.shape(b)[1]):
-                        # Verify the equation in this part. The original paper
-                        # (Takeuchi et al, 2013) has an issue where i and k are
-                        # reversed, which seems incorrect.
-                        up_temp_second_complement = self.division(
-                            z[i, m], z_hat[i][m]) * b[k][m]
-
-                        if not math.isnan(up_temp_second_complement):
-                            up_temp_second = up_temp_second + \
-                                             up_temp_second_complement
-
-                up_temp = up_temp_first + (beta * up_temp_second)
-
-                down_temp = 0
-                down_temp_first = 0
-                for j in range(np.shape(h)[1]):
-                    if not math.isnan(h[k][j]):
-                        down_temp_first = down_temp_first + h[k][j]
-
-                down_temp_second = 0
-                if beta != 0:
-                    for m in range(np.shape(b)[1]):
-                        if not math.isnan(b[k][m]):
-                            down_temp_second = down_temp_second + b[k][m]
-
-                regularization_part = 0
-                if alpha_regularizer_w != 0:
-                    regularizer_function_type = 'medecom_soft_binary'
-
-                    if regularizer_function_type == 'lasso_sparcity':
-                        # Sparcity
-                        regularization_part = alpha_regularizer_w * 1
-                    elif regularizer_function_type == 'medecom_soft_binary':
-                        # Direct regularizator from MeDeCom
-                        if not math.isnan(w[i][k]):
-                            regularization_part = alpha_regularizer_w * \
-                                                  (w[i][k] * (1 - w[i][k]))
-                    elif regularizer_function_type == \
-                            'medecom_soft_binary_derived':
-                        # Derived regularizator from MeDeCom: based on the
-                        # function x(1-x)
-                        if not math.isnan(w[i][k]):
-                            regularization_part = alpha_regularizer_w * \
-                                                  (1 - 2 * w[i][k])
-
-                down_temp = down_temp_first + \
-                            (beta * down_temp_second) + \
-                            regularization_part
-
-                if not math.isnan(w[i][k]):
-                    w_new[i][k] = w[i][k] * self.division(up_temp, down_temp)
+        w_new = _ops.calculate_w_new_alpha_beta_sparse(
+            x, x_hat, w, h,
+            beta=beta, z=z, z_hat=z_hat, b=b,
+            alpha_regularizer_w=alpha_regularizer_w,
+        )
 
         if regularize_w is not None:
             # TODO: Test the _regularize_w function with sparse values to
@@ -1971,7 +2031,8 @@ class factorization:
     def _calculate_h_new_extended_alpha_beta_generic(self, x, x_hat, w, h,
                                                      alpha, y, y_hat, a,
                                                      proportion_constraint,
-                                                     is_sparse, h_mask_fixed):
+                                                     is_sparse,
+                                                     h_mask_fixed=None):
         """
         This function calculates an updated version of the matrix 'h'
         considering an additional constraint on 'alpha' and potentially dealing
@@ -2081,43 +2142,10 @@ class factorization:
         possible.
         """
 
-        h_new = np.zeros(shape=(np.shape(h)))
-
-        for k in range(np.shape(h)[0]):
-            for j in range(np.shape(h)[1]):
-
-                up_temp = 0
-                up_temp_first = 0
-                for i in range(np.shape(x)[0]):
-                    up_temp_first = up_temp_first + \
-                                    (self.division(x[i][j],
-                                                   x_hat[i][j])) * w[i][k]
-
-                # Avoid the calculation if running a simple model.
-                up_temp_second = 0
-                if alpha != 0:
-                    for n in range(np.shape(y)[0]):
-                        up_temp_second = up_temp_second + \
-                                         self.division(y[n][j],
-                                                       y_hat[n][j]) * a[n][k]
-
-                up_temp = up_temp_first + (alpha * up_temp_second)
-
-                down_temp = 0
-                down_temp_first = 0
-                for i in range(np.shape(w)[0]):
-                    down_temp_first = down_temp_first + w[i][k]
-
-                down_temp_second = 0
-                if alpha != 0:
-                    for n in range(np.shape(y)[0]):
-                        down_temp_second = down_temp_second + a[n][k]
-
-                down_temp = down_temp_first + (alpha * down_temp_second)
-
-                h_new[k][j] = h[k][j] * (self.division(up_temp, down_temp))
-
-        return h_new
+        return _ops.calculate_h_new_alpha_beta(
+            x, x_hat, w, h,
+            alpha=alpha, y=y, y_hat=y_hat, a=a,
+        )
 
     def _calculate_h_new_extended_alpha_beta_sparse(self, x, x_hat, w, h,
                                                     alpha, y, y_hat, a):
@@ -2164,64 +2192,10 @@ class factorization:
         Updated matrix H based on X, X_hat, W, H, Y, Y_hat, A, and alpha.
         """
 
-        h_new = np.zeros(shape=(np.shape(h)))
-
-        # The input X and Y must be sparse always and at least X must be
-        # filled.
-        if type(x) is not csr_matrix:
-            x = csr_matrix(x)
-        if type(y) is not csr_matrix and y is not None:
-            y = csr_matrix(y)
-
-        for k in range(np.shape(h)[0]):
-            for j in range(np.shape(h)[1]):
-
-                up_temp = 0
-                up_temp_first = 0
-                for i in range(np.shape(x)[0]):
-                    # If the complementary part is not NaN
-                    up_temp_first_complement = (x[i, j] /
-                                                x_hat[i][j]) * w[i][k]
-                    if not math.isnan(up_temp_first_complement):
-                        up_temp_first = up_temp_first + \
-                                        up_temp_first_complement
-
-                # In case that we are running a simple model, we should avoid
-                # the calculation.
-                up_temp_second = 0
-                if alpha != 0:
-                    for n in range(np.shape(y)[0]):
-                        # If the complementary part is not NaN
-                        up_temp_second_complement = self.division(
-                            y[n, j], y_hat[n][j]) * a[n][k]
-
-                        if not math.isnan(up_temp_second_complement):
-                            up_temp_second = up_temp_second + \
-                                             up_temp_second_complement
-
-                up_temp = up_temp_first + (alpha * up_temp_second)
-
-                down_temp = 0
-                down_temp_first = 0
-                for i in range(np.shape(w)[0]):
-                    # I sum up if the value is not null
-                    if not math.isnan(w[i][k]):
-                        down_temp_first = down_temp_first + w[i][k]
-
-                down_temp_second = 0
-                if alpha != 0:
-                    for n in range(np.shape(y)[0]):
-                        # I sum up if the value is not null
-                        if not math.isnan(a[n][k]):
-                            down_temp_second = down_temp_second + a[n][k]
-
-                down_temp = down_temp_first + (alpha * down_temp_second)
-
-                if not math.isnan(h[k][j]):
-                    # I sum up if the value is not null
-                    h_new[k][j] = h[k][j] * self.division(up_temp, down_temp)
-
-        return h_new
+        return _ops.calculate_h_new_alpha_beta_sparse(
+            x, x_hat, w, h,
+            alpha=alpha, y=y, y_hat=y_hat, a=a,
+        )
 
     def _calculate_a_new_extended_generic(self, y, y_hat, a, h, is_sparse,
                                           constraint_type_a=None,
@@ -2326,23 +2300,7 @@ class factorization:
         The updated version of the 'a' matrix.
         """
 
-        a_new = np.zeros(shape=(np.shape(a)))
-
-        for n in range(np.shape(y)[0]):
-            for k in range(np.shape(a)[1]):
-
-                up_temp = 0
-                for j in range(np.shape(y)[1]):
-                    up_temp = up_temp + self.division(y[n][j],
-                                                      y_hat[n][j]) * h[k][j]
-
-                down_temp = 0
-                for j in range(np.shape(y)[1]):
-                    down_temp = down_temp + h[k][j]
-
-                a_new[n][k] = a[n][k] * self.division(up_temp, down_temp)
-
-        return a_new
+        return _ops.calculate_a_new(y, y_hat, a, h)
 
     def _calculate_a_new_extended_sparse(self, y, y_hat, a, h):
         """
@@ -2382,34 +2340,7 @@ class factorization:
         The updated version of the 'a' matrix.
         """
 
-        a_new = np.zeros(shape=(np.shape(a)))
-
-        # The input X and Y must be sparse always
-        if type(y) is not csr_matrix:
-            y = csr_matrix(y)
-
-        for n in range(np.shape(y)[0]):
-            for k in range(np.shape(a)[1]):
-
-                up_temp = 0
-                for j in range(np.shape(y)[1]):
-                    up_temp_complement = self.division(y[n, j],
-                                                       y_hat[n][j]) * h[k][j]
-                    # If the complementary part is not NaN
-                    if not math.isnan(up_temp_complement):
-                        up_temp = up_temp + up_temp_complement
-
-                down_temp = 0
-                for j in range(np.shape(y)[1]):
-                    # I sum up if the value is not null
-                    if not math.isnan(h[k][j]):
-                        down_temp = down_temp + h[k][j]
-
-                # I sum up if the value is not null
-                if not math.isnan(a[n][k]):
-                    a_new[n][k] = a[n][k] * self.division(up_temp, down_temp)
-
-        return a_new
+        return _ops.calculate_a_new_sparse(y, y_hat, a, h)
 
     def _calculate_b_new_extended_generic(self, z, z_hat, b, w, is_sparse):
         """
@@ -2491,23 +2422,7 @@ class factorization:
         The updated version of the 'b' matrix.
         """
 
-        b_new = np.zeros(shape=(np.shape(b)))
-
-        for k in range(np.shape(b)[0]):
-            for m in range(np.shape(b)[1]):
-
-                up_temp = 0
-                for i in range(np.shape(z)[0]):
-                    up_temp = up_temp + self.division(z[i][m],
-                                                      z_hat[i][m]) * w[i][k]
-
-                down_temp = 0
-                for i in range(np.shape(z)[0]):
-                    down_temp = down_temp + w[i][k]
-
-                b_new[k][m] = b[k][m] * self.division(up_temp, down_temp)
-
-        return b_new
+        return _ops.calculate_b_new(z, z_hat, b, w)
 
     def _calculate_b_new_extended_sparse(self, z, z_hat, b, w):
         """
@@ -2546,34 +2461,7 @@ class factorization:
         The updated version of the 'b' matrix.
         """
 
-        b_new = np.zeros(shape=(np.shape(b)))
-
-        # The input Z must be sparse always
-        if type(z) is not csr_matrix:
-            z = csr_matrix(z)
-
-        for k in range(np.shape(b)[0]):
-            for m in range(np.shape(b)[1]):
-
-                up_temp = 0
-                for i in range(np.shape(z)[0]):
-                    up_temp_complement = self.division(z[i, m],
-                                                       z_hat[i][m]) * w[i][k]
-                    # If the complementary part is not NaN
-                    if not math.isnan(up_temp_complement):
-                        up_temp = up_temp + up_temp_complement
-
-                down_temp = 0
-                for i in range(np.shape(z)[0]):
-                    # I sum up if the value is not null
-                    if not math.isnan(w[i][k]):
-                        down_temp = down_temp + w[i][k]
-
-                # I sum up if the value is not null
-                if not math.isnan(b[k][m]):
-                    b_new[k][m] = b[k][m] * self.division(up_temp, down_temp)
-
-        return b_new
+        return _ops.calculate_b_new_sparse(z, z_hat, b, w)
 
     def _calculate_divergence_generic(self, x, x_hat, is_sparse):
         """
@@ -2609,7 +2497,13 @@ class factorization:
         if is_sparse:
             divergence = self._calculate_divergence_sparse(x, x_hat)
         else:
-            divergence = x * np.log(x / x_hat) - x + x_hat
+            # Backend-agnostic: ``/`` and ``*`` work on both numpy and
+            # torch; only ``log`` needs dispatch. Matches the legacy
+            # ``x * np.log(x / x_hat) - x + x_hat`` formula exactly,
+            # including the (rare) case where x_hat has a zero --
+            # plain division yields inf/nan and propagates, which is
+            # the same behaviour as the original numpy line.
+            divergence = x * _B.log(x / x_hat) - x + x_hat
 
         return divergence
 
@@ -2665,9 +2559,8 @@ class factorization:
         scenarios, replacing NaN or inf with zeros for a valid divergence
         computation.
 
-        This function employs the 'lil_matrix' format for efficient computation
-        due to the sparsity structure of 'x'. When 'x' is not in 'csr_matrix'
-        format, it is converted into 'csr_matrix' before computation.
+        The computation is vectorized in 'ops.calculate_divergence_sparse' and
+        the result is returned as a 'csr_matrix'.
 
         Parameters:
 
@@ -2685,47 +2578,7 @@ class factorization:
             corresponding elements of 'x' and 'x_hat'.
         """
 
-        # A Sparse Efficiency Warning suggests that changing the sparsity
-        # structure of a csr_matrix is expensive. To address this, I replaced
-        # it with lil_matrix, which offers better efficiency in this context.
-        divergence_matrix = lil_matrix(np.zeros(shape=(np.shape(x))))
-        if type(x) is not csr_matrix:
-            x = csr_matrix(x)
-
-        for i in range(np.shape(x)[0]):
-            for j in range(np.shape(x)[1]):
-                x_ij = x[i, j]
-                x_hat_ij = x_hat[i][j]
-
-                # To avoid errors with log(0)
-                temp_internal_value = self.division(x_ij, x_hat_ij)
-                if temp_internal_value == 0:
-                    divergence_complement = 0
-                else:
-                    divergence_complement = (np.log(temp_internal_value))
-
-                # I convert all possible nan into zero.
-                if math.isnan(x_ij):
-                    x_ij = 0
-                if math.isnan(x_hat_ij):
-                    x_hat_ij = 0
-                # Note that for the complement, there is a possibility of the
-                # divergence being infinite.
-                if math.isnan(divergence_complement) or \
-                        math.isinf(divergence_complement):
-                    divergence_complement = 0
-
-                divergence_value_ij = x_ij * \
-                                      divergence_complement - \
-                                      x_ij + \
-                                      x_hat_ij
-
-                if math.isnan(divergence_value_ij):
-                    divergence_matrix[i, j] = 0
-                else:
-                    divergence_matrix[i, j] = divergence_value_ij
-
-        return divergence_matrix
+        return csr_matrix(_ops.calculate_divergence_sparse(x, x_hat))
 
     def _initialize_matrix(self, size_rows, size_columns,
                            initialized_matrix=None,

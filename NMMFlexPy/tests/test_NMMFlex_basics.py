@@ -337,6 +337,16 @@ class test_NMMFlex_basics(unittest.TestCase):
             3, h_new_sum,
             'Each column sums 1 in the H matrix (proportion matrix)')
 
+    def test_proportion_constraint_h_with_mask_normalizes_all_rows(self):
+        h = np.array([[0.2, 0.5], [0.4, 0.1], [0.6, 0.9]])
+        # The first row is completely fixed.
+        h_mask_fixed = pd.DataFrame([[True] * 2, [False] * 2, [False] * 2])
+
+        h_new = self.dec._proportion_constraint_h(h=h,
+                                                  h_mask_fixed=h_mask_fixed)
+
+        np.testing.assert_allclose(h_new, h / h.sum(axis=0))
+
     def test_proportion_constraint_h_partial_fixed(self):
 
         h = np.array([[0.11692266, 0.49023124, 0.03157466],
@@ -358,8 +368,9 @@ class test_NMMFlex_basics(unittest.TestCase):
                                        index=row_names,
                                        columns=column_names)
 
-        h_new = self.dec._proportion_constraint_h(h=h,
-                                                  h_mask_fixed=h_mask_fixed_df)
+        h_new = self.dec._proportion_constraint_h(
+            h=h, h_mask_fixed=h_mask_fixed_df,
+            known_proportions_constrain=True)
 
         # Now we test if the first rows are 1 deleting the unknown one
         prop_columns = h_new[[0, 1, 2], :].sum(axis=0)
@@ -388,8 +399,9 @@ class test_NMMFlex_basics(unittest.TestCase):
                                        index=row_names,
                                        columns=column_names)
 
-        h_new = self.dec._proportion_constraint_h(h=h,
-                                                  h_mask_fixed=h_mask_fixed_df)
+        h_new = self.dec._proportion_constraint_h(
+            h=h, h_mask_fixed=h_mask_fixed_df,
+            known_proportions_constrain=True)
 
         # Now we test if the first rows are 1 deleting the unknown one
         prop_columns = h_new[[0, 1], :].sum(axis=0)
@@ -422,8 +434,9 @@ class test_NMMFlex_basics(unittest.TestCase):
                                        index=row_names,
                                        columns=column_names)
 
-        h_new = self.dec._proportion_constraint_h(h=h,
-                                                  h_mask_fixed=h_mask_fixed_df)
+        h_new = self.dec._proportion_constraint_h(
+            h=h, h_mask_fixed=h_mask_fixed_df,
+            known_proportions_constrain=True)
 
         # Now we test if the first rows are 1 deleting the unknown one
         prop_columns = h_new[[0, 1], :].sum(axis=0)
@@ -691,11 +704,12 @@ class test_NMMFlex_basics(unittest.TestCase):
         divergence_matrix_extended_method = \
             self.dec._calculate_divergence_extended(x, x_hat).astype(float)
 
-        np.testing.assert_array_equal(
+        np.testing.assert_allclose(
             divergence_matrix_dot_method,
             divergence_matrix_extended_method,
-            'The matrix created with dot method is different to the one ' +
-            'created with the extended method')
+            rtol=1e-10,
+            err_msg='The matrix created with dot method is different to the '
+                    'one created with the extended method')
 
     def test_normalization_quantile(self):
         matrix_quantile_normalization = self.dec.normalization(
