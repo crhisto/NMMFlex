@@ -1,5 +1,6 @@
-"""Regression tests: partial W scaling, gamma weighting, and the default
-B when Z and X have different numbers of columns."""
+"""Regression tests: partial W scaling, gamma weighting, the default B when
+Z and X have different numbers of columns, and starting values that stay
+unchanged."""
 
 import numpy as np
 import pandas as pd
@@ -148,3 +149,21 @@ def test_default_b_has_the_columns_of_z():
                   initialized_b=None)
     assert result.b.shape == (3, 5)
     assert np.isfinite(result.b.values).all()
+
+
+# -- starting values ---------------------------------------------------------
+
+@pytest.mark.parametrize('name', ['w', 'h'])
+def test_known_values_do_not_change_the_given_starting_values(name):
+    # Matrices that come from R are read-only, so writing to them fails.
+    p = _problem()
+    start = p[name].copy()
+    start.flags.writeable = False
+    known = np.full(start.shape, 0.5)
+    mask = np.arange(start.size).reshape(start.shape) % 3 == 0
+    result = _run(p, gamma=1.0, alpha=0.8, beta=0.6, **{
+        f'initialized_{name}': start,
+        f'partial_{name}_fixed': pd.DataFrame(known),
+        f'{name}_mask_fixed': pd.DataFrame(mask)})
+    np.testing.assert_array_equal(getattr(result, name).values[mask], 0.5)
+    np.testing.assert_array_equal(start, p[name])

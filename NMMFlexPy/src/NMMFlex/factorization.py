@@ -2666,7 +2666,8 @@ class factorization:
 
         # If there is a matrix with initialization values.
         if initialized_matrix is not None:
-            new_matrix = initialized_matrix
+            # A copy, because known values are written into it later.
+            new_matrix = np.array(initialized_matrix)
         else:
             if method == 'random_based.uniform':
                 # The python function rand:
