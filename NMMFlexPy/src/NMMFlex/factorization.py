@@ -1127,12 +1127,12 @@ class factorization:
 
         h_proportions = None
 
-        # When a mask is supplied, only the known rows should be
-        # renormalized to sum to 1 (the unknown rows are left as-is).
-        # When no mask is supplied, normalize the whole H column-wise.
-        # The legacy `known_proportions_constrain` flag is kept for
-        # backwards compatibility but is now implied by the mask.
-        if h_mask_fixed is None:
+        # This is temp, since I think always that I activate the constrain
+        # all cell-types must sum up to 1, however I leave open the
+        # possibility of summing up to 1 just the known cell-types which at
+        # the first glance doesn't make sense. In the future I will delete
+        # the extended part.
+        if not known_proportions_constrain:
             h_proportions = h / h.sum(axis=0)
         else:
 
