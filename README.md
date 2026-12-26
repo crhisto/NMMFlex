@@ -19,8 +19,15 @@ The NMMF algorithm excels at factoring a specified matrix into two non-negative 
     <img src="images/NMMFlex_matrix.jpg" alt="Logo" width="500" height="300">
 </div>
 
-This repository hosts the Python implementation:
-- **NMMFlexPy**: A Python native version of the NMMF algorithm. It provides a flexible and efficient implementation for performing matrix factorization with non-negativity constraints. The code is written in Python and can be easily integrated into your projects.
+## Languages
+The same model is available in several languages. The Go and Rust versions are tested against the answers of the Python package.
+
+| Language | Where | When to use it |
+|---|---|---|
+| Python | [NMMFlexPy](NMMFlexPy/src) | The reference version, with every feature, grid search and an optional PyTorch backend. |
+| R | [DecoFlex](https://github.com/crhisto/DecoFlex) (separate project) | Cell-type deconvolution from R. It runs the Python package through `reticulate`. |
+| Go | [NMMFlexGo](NMMFlexGo) | Inside Go programs, using only the standard library. |
+| Rust | [NMMFlexRust](NMMFlexRust) | The fastest version, without dependencies. |
 
 <!-- Diagram with NMMFlexPy -->
 <br />
@@ -43,6 +50,8 @@ The algorithm factorizes a given matrix into two non-negative matrices that appr
 
 ## Installation and Guidance
 - [NMMFlexPy](NMMFlexPy/src): Python implementation — see the package README for installation and usage examples.
+- [NMMFlexGo](NMMFlexGo): Go implementation — see its README for installation, usage and differences from Python.
+- [NMMFlexRust](NMMFlexRust): Rust implementation — see its README for installation, usage and differences from Python.
 - [DecoFlex](https://github.com/crhisto/DecoFlex): R interface and deconvolution workflow — installation instructions live in that repository.
 
 Please navigate to the specific README files in these subdirectories for step-by-step installation guidelines and detailed usage instructions.

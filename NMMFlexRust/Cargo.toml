@@ -1,0 +1,8 @@
+[package]
+name = "nmmflex"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.79"
+description = "Flexible Non-negative Multiple Matrix Factorization"
+license-file = "../LICENSE"
+repository = "https://github.com/crhisto/NMMFlex"
