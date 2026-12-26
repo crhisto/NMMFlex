@@ -1,3 +1,9 @@
+<!-- PROJECT LOGO -->
+<br />
+<div align="center">
+    <img src="../images/NMMFlexRust.png" alt="NMMFlexRust" width="396" height="150">
+</div>
+
 # NMMFlex in Rust (NMMFlexRust)
 
 The NMMFlex model in Rust, without dependencies or unsafe code. It gives the

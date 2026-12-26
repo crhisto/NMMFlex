@@ -46,6 +46,28 @@ on top of it. If you want to use the algorithm from R, start there.
     <img src="images/NMMFlexR.png" alt="DecoFlex (R interface)" width="300" height="150">
 </div>
 
+[**NMMFlexGo**](NMMFlexGo) is the same model written in Go, using only the
+standard library. It gives the same answers as NMMFlexPy and is 4 to 6 times
+faster on medium and larger problems. If you want to use the algorithm from Go,
+start there.
+
+<!-- Diagram with NMMFlexGo -->
+<br />
+<div align="center">
+    <img src="images/NMMFlexGo.png" alt="NMMFlexGo" width="344" height="150">
+</div>
+
+[**NMMFlexRust**](NMMFlexRust) is the same model written in Rust, without
+dependencies. It gives the same answers as NMMFlexPy and is the fastest version,
+7 to 10 times faster on medium and larger problems. If you want to use the
+algorithm from Rust, start there.
+
+<!-- Diagram with NMMFlexRust -->
+<br />
+<div align="center">
+    <img src="images/NMMFlexRust.png" alt="NMMFlexRust" width="396" height="150">
+</div>
+
 The algorithm factorizes a given matrix into two non-negative matrices that approximate the original matrix. NMMF has proven effective in various applications such as deconvolution of omic data (see [DecoFlex](https://github.com/crhisto/DecoFlex)), image processing, recommendation systems, and text mining.
 
 ## Installation and Guidance

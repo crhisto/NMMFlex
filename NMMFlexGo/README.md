@@ -1,3 +1,9 @@
+<!-- PROJECT LOGO -->
+<br />
+<div align="center">
+    <img src="../images/NMMFlexGo.png" alt="NMMFlexGo" width="344" height="150">
+</div>
+
 # NMMFlex in Go (NMMFlexGo)
 
 The NMMFlex model in Go, using only the standard library. It gives the same
