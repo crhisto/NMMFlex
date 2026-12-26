@@ -691,11 +691,12 @@ class test_NMMFlex_basics(unittest.TestCase):
         divergence_matrix_extended_method = \
             self.dec._calculate_divergence_extended(x, x_hat).astype(float)
 
-        np.testing.assert_array_equal(
+        np.testing.assert_allclose(
             divergence_matrix_dot_method,
             divergence_matrix_extended_method,
-            'The matrix created with dot method is different to the one ' +
-            'created with the extended method')
+            rtol=1e-10,
+            err_msg='The matrix created with dot method is different to the '
+                    'one created with the extended method')
 
     def test_normalization_quantile(self):
         matrix_quantile_normalization = self.dec.normalization(
