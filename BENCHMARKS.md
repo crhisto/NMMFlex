@@ -11,9 +11,9 @@ known beforehand.
   the language you work in.
 - **The results are right** where the answer is known. From X, Y and Z alone,
   every version recovers all four factors, W, H, A and B.
-- **Part of W or H can be given**, and every version then finds the rest. When
-  part of W is given, turn the default scaling of W off: it made the results
-  much worse.
+- **Part of W or H can be given**, and every version then finds the rest. In R,
+  pass `scale_w_unfixed_col = NULL` when part of W is given: the scaling that
+  DecoFlex asks for by default made the results much worse.
 - **Rust is the fastest**: 7 to 10 times faster than Python on the medium and
   larger problems. **Go** is 4 to 6 times faster.
 - **With zeros or missing values** the difference is much larger: 30 times for
@@ -143,12 +143,12 @@ The error counts only the values of H that were not given. A and B are always
 estimated: NMMFlex takes them whole or not at all, never in part.
 
 - **Python, R, Go and Rust give the same result** in every case.
-- **Turn the scaling of W off** when only part of W is known. By default, the
-  estimated values of a cell type are divided by their root mean square, while
-  the known ones stay in the units of the data. The two then no longer fit
-  together, and the error was up to 30 times higher here. Use
-  `scale_w_unfixed_col=None` in Python, `NULL` in R, `ScaleNone` in Go and
-  `ScaleMode::None` in Rust.
+- **Do not scale W** when only part of it is known, unless the known part was
+  scaled the same way. With `scale_w_unfixed_col='partial'` the estimated
+  values of a cell type are divided by their root mean square, while the known
+  ones stay in the units of the data. The two then no longer fit together, and
+  the error was up to 30 times higher here. Python, Go and Rust do not scale
+  by default. DecoFlex does, so in R pass `scale_w_unfixed_col = NULL`.
 - **On the real mixtures, knowing some proportions helps most.** With the
   liver proportions or 25% of all proportions given, the error of the others
   falls from 0.090 to 0.012 and 0.013. That is even better than knowing all of

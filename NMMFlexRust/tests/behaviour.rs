@@ -67,6 +67,30 @@ fn recovers_an_exact_factorization() {
     assert!(got.y_hat.is_none() && got.z_hat.is_none());
 }
 
+/// X is exact and the start is the answer, so nothing may move.
+#[test]
+fn unknown_columns_of_w_keep_the_units_of_x_by_default() {
+    let (w, mut h) = (random(60, 3, 4), random(3, 30, 5));
+    for j in 0..h.cols() {
+        let sum = column_sum(&h, j);
+        (0..3).for_each(|k| h[(k, j)] /= sum);
+    }
+    let mut known = w.clone();
+    (0..w.rows()).for_each(|i| known[(i, 2)] = f64::NAN);
+    let options = Options {
+        initial_w: Some(w.clone()),
+        initial_h: Some(h.clone()),
+        partial_w: Some(known),
+        ..Options::default()
+    };
+    let result = deconvolve(&product(&w, &h), None, None, 3, &options).unwrap();
+    for i in 0..w.rows() {
+        for k in 0..3 {
+            assert!((result.w[(i, k)] - w[(i, k)]).abs() < 1e-9);
+        }
+    }
+}
+
 #[test]
 fn sample_without_signal_has_no_proportions() {
     let mut x = random(8, 4, 1);

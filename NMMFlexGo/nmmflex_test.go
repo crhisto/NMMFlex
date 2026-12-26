@@ -65,6 +65,20 @@ func TestRecoversAnExactFactorization(t *testing.T) {
 	}
 }
 
+// X is exact and the start is the answer, so nothing may move.
+func TestUnknownColumnsOfWKeepTheUnitsOfXByDefault(t *testing.T) {
+	w, h := random(60, 3, 4), random(3, 30, 5)
+	toProportions(h)
+	opts := DefaultOptions()
+	opts.InitialW, opts.InitialH, opts.PartialW = w, h, w.Clone()
+	for i := 0; i < w.Rows; i++ {
+		opts.PartialW.Set(i, 2, math.NaN())
+	}
+	res := run(t, w.mul(h), nil, nil, 3, opts)
+	assertClose(t, "W", res.W, w, 1e-9)
+	assertClose(t, "H", res.H, h, 1e-9)
+}
+
 func TestInputsAreNotChanged(t *testing.T) {
 	x, w, h := random(8, 6, 1), random(8, 2, 2), random(2, 6, 3)
 	x.Set(0, 0, math.NaN())

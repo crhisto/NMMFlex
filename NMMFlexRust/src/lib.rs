@@ -30,17 +30,19 @@ use term::Term;
 
 /// How the estimated cells of W are scaled when `partial_w` is used.
 /// Scaling divides cells by their root mean square. Columns with no known
-/// value are scaled in every mode except `None`.
+/// value are scaled in every mode except `None`, the default, which keeps W in
+/// the units of X. The others only fit if the known columns were scaled that
+/// way too.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum ScaleMode {
     /// Unknown cells of a known column, by those cells.
-    #[default]
     Partial,
     /// Unknown cells of a known column, by the whole column.
     Complete,
     /// Only columns with no known value.
     JustUnknown,
     /// No scaling.
+    #[default]
     None,
 }
 
@@ -120,7 +122,7 @@ impl Default for Options {
             partial_w: None,
             partial_h: None,
             partial_every: 1,
-            scale_w: ScaleMode::Partial,
+            scale_w: ScaleMode::None,
             constraint_w: None,
             constraint_a: None,
             seed: 0,

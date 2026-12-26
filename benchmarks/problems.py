@@ -246,7 +246,7 @@ SCALES = ['partial', 'complete', 'just_unknown', None]
 
 
 def write(folder, matrices, iterations, alpha=0.0, beta=0.0, proportions=1,
-          scale_w='partial'):
+          scale_w=None):
     """`partial_w` and `partial_h` hold the known values of W and H, with nan
     in the cells to estimate."""
     for old in folder.glob('*'):

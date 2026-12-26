@@ -128,8 +128,8 @@ def partial(accuracy):
     titles = {'simulated': 'Simulated mixtures of four cell types',
               'lab': 'Rat tissues mixed in a lab'}
     scalings = {
-        'no_scaling': ('No scaling of W', COLORS['Rust'], -9, 'right'),
-        'default_scaling': ('Default scaling of W', MUTED, 9, 'left')}
+        'no_scaling': ('W not scaled (default)', COLORS['Rust'], -9, 'right'),
+        'partial_scaling': ('W scaled with "partial"', MUTED, 9, 'left')}
     for axes, (name, title) in zip(panels, titles.items()):
         for scaling, (label, color, shift, side) in scalings.items():
             shown = [(accuracy['partial'][name][case][scaling]['Python'], row)

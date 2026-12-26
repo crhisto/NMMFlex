@@ -163,7 +163,7 @@ def partial(solve):
             known = problems.known(truth, case[0])
             found = same_order(found, truth, known)
             unknown = np.isnan(known.get('partial_h', truth['h'] * np.nan))
-            scaling = 'default_scaling' if case[1] else 'no_scaling'
+            scaling = 'partial_scaling' if case[1] else 'no_scaling'
             out.setdefault(name, {}).setdefault(case[0], {}).setdefault(
                 scaling, {})[version] = dict(
                     divergence=total(found), **apart,

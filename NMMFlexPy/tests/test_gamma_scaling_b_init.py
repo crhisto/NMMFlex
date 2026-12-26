@@ -62,6 +62,20 @@ def test_partial_scaling_uses_each_columns_own_values(open_rows):
     np.testing.assert_allclose(got, expected, rtol=1e-12)
 
 
+def test_unknown_columns_of_w_keep_the_units_of_x_by_default():
+    # X is exact and the start is the answer, so nothing may move.
+    p = _problem()
+    h = p['h'] / p['h'].sum(axis=0)
+    mask = np.ones(p['w'].shape, dtype=bool)
+    mask[:, 2] = False
+    result = _run(dict(p, x=p['w'] @ h, h=h), gamma=1.0,
+                  proportion_constraint_h=True,
+                  partial_w_fixed=pd.DataFrame(np.where(mask, p['w'], 0.0)),
+                  w_mask_fixed=pd.DataFrame(mask))
+    np.testing.assert_allclose(result.w, p['w'], rtol=1e-9)
+    np.testing.assert_allclose(result.h, h, rtol=1e-9)
+
+
 # -- gamma ------------------------------------------------------------------
 
 def test_scaling_all_three_weights_together_changes_nothing():

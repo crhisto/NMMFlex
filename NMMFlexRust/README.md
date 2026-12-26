@@ -89,7 +89,7 @@ weights.
 | `initial_w`, … | `initialized_w`, … | random |
 | `partial_w`, `partial_h` | `partial_w_fixed` and `w_mask_fixed`, `partial_h_fixed` and `h_mask_fixed` | none |
 | `partial_every` | `batches_partial_fixed` | 1 |
-| `scale_w` | `scale_w_unfixed_col` | `ScaleMode::Partial` |
+| `scale_w` | `scale_w_unfixed_col` | `ScaleMode::None` |
 | `constraint_w`, `constraint_a` | `constraint_type_w` and `constraint_value_w`, … | none |
 | `seed` | – | 0 |
 | `threads` | – | 0 (every CPU) |

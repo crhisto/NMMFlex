@@ -18,7 +18,9 @@ import (
 
 // ScaleMode says how the estimated cells of W are scaled when PartialW is
 // used. Scaling divides cells by their root mean square. Columns with no
-// known value are scaled in every mode except ScaleNone.
+// known value are scaled in every mode except ScaleNone, the default, which
+// keeps W in the units of X. The others only fit if the known columns were
+// scaled that way too.
 type ScaleMode int
 
 const (
@@ -71,7 +73,7 @@ type Options struct {
 // DefaultOptions returns the defaults of the Python package.
 func DefaultOptions() Options {
 	return Options{Gamma: 1, MaxIterations: 200, DeltaThreshold: 1e-10,
-		ProportionsH: true, PartialEvery: 1}
+		ProportionsH: true, PartialEvery: 1, ScaleW: ScaleNone}
 }
 
 // Step is the divergence at the start of one iteration. Terms with weight

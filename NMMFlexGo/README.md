@@ -94,7 +94,7 @@ result, err := nmmflex.Deconvolve(x, y, z, k, opts)
 | `InitialW`, … | `initialized_w`, … | random |
 | `PartialW`, `PartialH` | `partial_w_fixed` and `w_mask_fixed`, `partial_h_fixed` and `h_mask_fixed` | none |
 | `PartialEvery` | `batches_partial_fixed` | 1 |
-| `ScaleW` | `scale_w_unfixed_col` | `ScalePartial` |
+| `ScaleW` | `scale_w_unfixed_col` | `ScaleNone` |
 | `ConstraintW`, `ConstraintA` | `constraint_type_w` and `constraint_value_w`, … | none |
 | `Seed` | – | 0 |
 | `Threads` | – | 0 (every CPU) |
