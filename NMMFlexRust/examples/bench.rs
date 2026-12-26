@@ -31,6 +31,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         alpha: p[5].parse()?,
         beta: p[6].parse()?,
         max_iterations: size(7)?,
+        proportions_h: p[8] == "1",
+        fixed_w: read(folder, "fixed_w", i, k),
         delta_threshold: 1e-300,
         initial_w: read(folder, "w", i, k),
         initial_h: read(folder, "h", k, j),
@@ -40,7 +42,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ..Options::default()
     };
 
-    let mut h = Vec::new();
+    let mut found = Vec::new();
     // The first run only warms up.
     for repeat in 0..=repeats.parse::<usize>()? {
         let start = Instant::now();
@@ -48,13 +50,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         if repeat > 0 {
             println!("seconds {}", start.elapsed().as_secs_f64());
         }
-        h = result
-            .h
-            .data()
-            .iter()
-            .flat_map(|v| v.to_le_bytes())
-            .collect();
+        found = vec![
+            ("w", Some(result.w)),
+            ("h", Some(result.h)),
+            ("a", result.a),
+            ("b", result.b),
+        ];
     }
-    fs::write(folder.join("result_h.bin"), h)?;
+    for (name, matrix) in found {
+        if let Some(matrix) = matrix {
+            let bytes: Vec<u8> = matrix.data().iter().flat_map(|v| v.to_le_bytes()).collect();
+            fs::write(folder.join(format!("result_{name}.bin")), bytes)?;
+        }
+    }
     Ok(())
 }

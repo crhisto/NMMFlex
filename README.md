@@ -61,11 +61,11 @@ Median seconds for the same factorization, from the same starting values, using 
 
 | Problem | Python | R (DecoFlex) | Go | Rust |
 |---|---:|---:|---:|---:|
-| 5000 × 200, 50 iterations | 1.63 | 1.85 | 0.41 | 0.23 |
-| Same, with 30% zeros | 6.55 | 6.72 | 0.36 | 0.22 |
-| 20000 × 300, 20 iterations | 4.91 | 5.59 | 1.01 | 0.56 |
+| 5000 × 200, 50 iterations | 1.55 | 1.93 | 0.40 | 0.23 |
+| Same, with 30% zeros | 6.78 | 6.70 | 0.36 | 0.22 |
+| 20000 × 300, 20 iterations | 4.74 | 5.42 | 0.98 | 0.55 |
 
-Using the package through R adds a small cost per call for copying the data, which does not grow with the number of iterations. See [BENCHMARKS.md](BENCHMARKS.md) for all problems, the method and how to run it yourself.
+On medium and larger problems, Rust is 7 to 10 times faster than Python and Go 4 to 6 times; with zeros or missing values, 30 and 19 times. Using the package through R adds a small cost per call for copying the data, which does not grow with the number of iterations. On data made from known factors, every version recovers W, H, A and B from X, Y and Z. See [BENCHMARKS.md](BENCHMARKS.md) for the plots, the accuracy checks, the method and how to run it yourself.
 
 ## Citing our Work
 If this NMMF implementation proves valuable for your research or projects, we kindly ask you to cite the original work in your publications and also our publication, as per the following:

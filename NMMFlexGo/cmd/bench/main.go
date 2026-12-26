@@ -27,18 +27,20 @@ func main() {
 	repeats, err := strconv.Atoi(os.Args[2])
 	check(err)
 
-	var i, j, n, m, k int
+	var i, j, n, m, k, proportions int
 	opts := nmmflex.DefaultOptions()
 	opts.DeltaThreshold = 1e-300
 	opts.Threads, err = strconv.Atoi(os.Args[3])
 	check(err)
 	text, err := os.ReadFile(filepath.Join(folder, "problem.txt"))
 	check(err)
-	_, err = fmt.Sscan(string(text), &i, &j, &n, &m, &k, &opts.Alpha, &opts.Beta, &opts.MaxIterations)
+	_, err = fmt.Sscan(string(text), &i, &j, &n, &m, &k, &opts.Alpha, &opts.Beta, &opts.MaxIterations, &proportions)
 	check(err)
+	opts.ProportionsH = proportions == 1
 
 	x := read(folder, "x", i, j)
 	y, z := read(folder, "y", n, j), read(folder, "z", i, m)
+	opts.FixedW = read(folder, "fixed_w", i, k)
 	opts.InitialW, opts.InitialH = read(folder, "w", i, k), read(folder, "h", k, j)
 	opts.InitialA, opts.InitialB = read(folder, "a", n, k), read(folder, "b", k, m)
 
@@ -51,11 +53,21 @@ func main() {
 			fmt.Println("seconds", time.Since(start).Seconds())
 		}
 	}
+	write(folder, "w", result.W)
+	write(folder, "h", result.H)
+	write(folder, "a", result.A)
+	write(folder, "b", result.B)
+}
+
+func write(folder, name string, matrix *nmmflex.Matrix) {
+	if matrix == nil {
+		return
+	}
 	var out []byte
-	for _, v := range result.H.Data {
+	for _, v := range matrix.Data {
 		out = binary.LittleEndian.AppendUint64(out, math.Float64bits(v))
 	}
-	check(os.WriteFile(filepath.Join(folder, "result_h.bin"), out, 0o644))
+	check(os.WriteFile(filepath.Join(folder, "result_"+name+".bin"), out, 0o644))
 }
 
 // read returns nil when the problem does not have the matrix.

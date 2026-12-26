@@ -2,15 +2,15 @@
 
     python benchmarks/run.py [--python PATH] [--repeats N] [PROBLEM ...]
 
-Needs numpy. A language whose tools are missing is skipped. `--python` is
-the interpreter for both the Python and the R runs; it needs the NMMFlex
-requirements and a Python version that the installed reticulate supports.
-Prints a Markdown table with the median seconds per run.
+Prints Markdown tables with the median seconds per call and how many times
+faster than Python that is. A run of every problem also saves the numbers
+in results/speed.json, for plots.py. `--python` is the interpreter for both
+the Python and the R runs.
 """
 
 import argparse
+import json
 import os
-import shutil
 import statistics
 import subprocess
 import sys
@@ -21,104 +21,74 @@ from pathlib import Path
 import numpy as np
 
 import problems
+import versions
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
-ONE_THREAD = {name: '1' for name in ('OPENBLAS_NUM_THREADS',
-                                     'OMP_NUM_THREADS', 'MKL_NUM_THREADS',
-                                     'VECLIB_MAXIMUM_THREADS')}
+RESULTS = versions.HERE / 'results'
 
 
-def build(folder):
-    """Compile what is available and return {version: (command, env)}."""
-    env = dict(PYTHONPATH=str(ROOT / 'NMMFlexPy' / 'src'),
-               RETICULATE_PYTHON=args.python)
-    python = [args.python, '-W', 'ignore', str(HERE / 'bench_python.py')]
-    versions = {'Python, 1 thread': (python, [], {**env, **ONE_THREAD}),
-                'Python': (python, [], env)}
-    if shutil.which('Rscript') and subprocess.run(
-            ['Rscript', '-e', 'loadNamespace("DecoFlex")'],
-            capture_output=True).returncode == 0:
-        versions['R (DecoFlex)'] = (['Rscript', str(HERE / 'bench_r.R')],
-                                    [], env)
-    if shutil.which('go'):
-        go = str(folder / 'bench_go')
-        subprocess.run(['go', 'build', '-o', go, './cmd/bench'],
-                       cwd=ROOT / 'NMMFlexGo', check=True)
-        versions['Go, 1 thread'] = ([go], ['1'], {})
-        versions['Go'] = ([go], ['0'], {})
-    if shutil.which('cargo'):
-        target = folder / 'rust'
-        subprocess.run(['cargo', 'build', '--quiet', '--release',
-                        '--example', 'bench', '--target-dir', str(target)],
-                       cwd=ROOT / 'NMMFlexRust', check=True)
-        rust = str(target / 'release' / 'examples' / 'bench')
-        versions['Rust, 1 thread'] = ([rust], ['1'], {})
-        versions['Rust'] = ([rust], ['0'], {})
-    return versions
-
-
-def run(version, folder):
-    """Returns the median seconds and the H matrix that was found."""
-    command, extra, env = version
-    result = folder / 'result_h.bin'
-    result.unlink(missing_ok=True)
-    done = subprocess.run([*command, str(folder), str(args.repeats), *extra],
-                          env={**os.environ, **env}, capture_output=True,
-                          text=True)
-    if done.returncode:
-        sys.exit(f'{command} failed:\n{done.stderr[-2000:]}')
-    seconds = [float(line.split()[1]) for line in done.stdout.splitlines()
-               if line.startswith('seconds ')]
-    assert len(seconds) == args.repeats
-    return statistics.median(seconds), np.fromfile(result, '<f8')
-
-
-def startup():
-    """Seconds until NMMFlex can be called from Python and from R."""
-    env = {**os.environ, 'RETICULATE_PYTHON': args.python,
-           'PYTHONPATH': str(ROOT / 'NMMFlexPy' / 'src')}
+def startup(python, names):
+    """Median seconds until NMMFlex can be called from Python and from R."""
     r_code = ('invisible(loadNamespace("DecoFlex"));'
               'invisible(reticulate::import("NMMFlex"))')
-    for name, command in {
-            'Python': [args.python, '-W', 'ignore', '-c', 'import NMMFlex'],
-            'R (DecoFlex)': ['Rscript', '-e', r_code]}.items():
-        if name in versions:
-            times = []
-            for _ in range(3):
-                start = time.perf_counter()
-                subprocess.run(command, env=env, capture_output=True,
-                               check=True)
-                times.append(time.perf_counter() - start)
-            print(f'Starting {name}: {statistics.median(times):.1f} s')
+    commands = {'Python': [python, '-W', 'ignore', '-c', 'import NMMFlex'],
+                'R (DecoFlex)': ['Rscript', '-e', r_code]}
+    out = {}
+    for name in names & commands.keys():
+        times = []
+        for _ in range(3):
+            start = time.perf_counter()
+            subprocess.run(commands[name], capture_output=True, check=True,
+                           env={**os.environ, **versions.python_env(python)})
+            times.append(time.perf_counter() - start)
+        out[name] = statistics.median(times)
+    return out
 
 
-if __name__ == '__main__':
+def table(names, seconds, cell):
+    lines = ['| Version | ' + ' | '.join(names) + ' |',
+             '|---|' + '---:|' * len(names)]
+    for version, row in seconds.items():
+        lines.append(f'| {version} | '
+                     + ' | '.join(cell(row, name) for name in names) + ' |')
+    return '\n'.join(lines) + '\n'
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--python', default=sys.executable)
     parser.add_argument('--repeats', type=int, default=3)
-    parser.add_argument('problems', nargs='*', default=[])
+    parser.add_argument('problems', nargs='*')
     args = parser.parse_args()
-    names = args.problems or list(problems.PROBLEMS)
+    names = args.problems or problems.SPEED
     with tempfile.TemporaryDirectory() as temporary:
         temporary = Path(temporary)
-        versions = build(temporary)
-        print('| Version |', ' | '.join(names), '|')
-        print('|---|' + '---:|' * len(names))
-        table = {version: [] for version in versions}
+        available = versions.build(temporary, args.python, one_thread=True)
+        folder = temporary / 'problem'
+        folder.mkdir()
+        seconds = {version: {} for version in available}
         for name in names:
-            folder = temporary / name
-            folder.mkdir()
-            problems.write(name, folder)
+            problem = (problems.simulated(name) if name in problems.SIMULATED
+                       else problems.tumors_x_y())
             expected = None
-            for version, how in versions.items():
-                seconds, h = run(how, folder)
-                expected = h if expected is None else expected
-                np.testing.assert_allclose(h, expected, rtol=1e-6,
-                                           err_msg=f'{version} on {name}')
-                table[version].append(f'{seconds:.3f}')
-            shutil.rmtree(folder)
-        for version, cells in table.items():
-            print('|', version, '|', ' | '.join(cells), '|')
-        print(f'\nAll versions found the same H on: {", ".join(names)}.\n')
-        startup()
+            for version, how in available.items():
+                seconds[version][name], found = versions.run(
+                    how, folder, *problem, args.repeats)
+                expected = expected or found
+                for factor, values in found.items():
+                    np.testing.assert_allclose(
+                        values, expected[factor], rtol=1e-6, atol=1e-9,
+                        err_msg=f'{factor} of {version} on {name}')
+    python = seconds['Python']
+    print(table(names, seconds, lambda row, name: f'{row[name]:.3f}'))
+    print(table(names, seconds,
+                lambda row, name: f'{python[name] / row[name]:.2f}x'))
+    start = startup(args.python, available.keys())
+    print('Seconds to start:', start)
+    if not args.problems:
+        RESULTS.mkdir(exist_ok=True)
+        (RESULTS / 'speed.json').write_text(json.dumps(
+            dict(seconds=seconds, startup=start), indent=1) + '\n')
+
+
+if __name__ == '__main__':
+    main()

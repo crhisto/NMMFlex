@@ -1,0 +1,64 @@
+{
+ "seconds": {
+  "Python, 1 thread": {
+   "small": 0.14863296000000004,
+   "medium": 1.5613950590000005,
+   "medium_zeros": 6.376939615000001,
+   "medium_x_y_z": 2.642265890999999,
+   "large": 4.879829507,
+   "tumors_x_y": 4.2855933859999995
+  },
+  "Python": {
+   "small": 0.15216634799999973,
+   "medium": 1.5536759679999994,
+   "medium_zeros": 6.778995671000002,
+   "medium_x_y_z": 2.5117410719999995,
+   "large": 4.740423979000001,
+   "tumors_x_y": 4.143133163
+  },
+  "R (DecoFlex)": {
+   "small": 0.202,
+   "medium": 1.929,
+   "medium_zeros": 6.703,
+   "medium_x_y_z": 2.913,
+   "large": 5.422,
+   "tumors_x_y": 4.865
+  },
+  "Go, 1 thread": {
+   "small": 0.119576145,
+   "medium": 1.584588831,
+   "medium_zeros": 1.4906727499999999,
+   "medium_x_y_z": 2.6043679600000003,
+   "large": 4.277611049,
+   "tumors_x_y": 2.877168381
+  },
+  "Go": {
+   "small": 0.04748383,
+   "medium": 0.399226448,
+   "medium_zeros": 0.357290317,
+   "medium_x_y_z": 0.637457776,
+   "large": 0.97582177,
+   "tumors_x_y": 0.70944864
+  },
+  "Rust, 1 thread": {
+   "small": 0.060489304,
+   "medium": 0.755563791,
+   "medium_zeros": 0.942357683,
+   "medium_x_y_z": 1.2340593260000001,
+   "large": 1.98990103,
+   "tumors_x_y": 1.70920958
+  },
+  "Rust": {
+   "small": 0.046196555,
+   "medium": 0.228431216,
+   "medium_zeros": 0.224790101,
+   "medium_x_y_z": 0.369033854,
+   "large": 0.553049168,
+   "tumors_x_y": 0.434583743
+  }
+ },
+ "startup": {
+  "Python": 2.7168918370007304,
+  "R (DecoFlex)": 10.110817078006221
+ }
+}
