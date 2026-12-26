@@ -1,10 +1,14 @@
 """The benchmark problems, written as raw 64-bit floats, row by row."""
 
+import gzip
+import re
 from pathlib import Path
 
 import numpy as np
 
 DATA = Path(__file__).resolve().parents[1] / 'NMMFlexPy' / 'tests' / 'data'
+LAB = Path(__file__).resolve().parent / 'data' / \
+    'GSE19830_series_matrix.txt.gz'
 
 # name: (I, J, N, M, k, alpha, beta, share of zeros in X, iterations)
 SIMULATED = {
@@ -138,6 +142,30 @@ def tumors_held_out(iterations, proportions=1):
     w = cell_profiles(x.iloc[:, ::2], edec.iloc[:, ::2])
     return *_given_w(x.to_numpy()[:, 1::2], w, iterations=iterations,
                      proportions=proportions), edec.to_numpy()[:, 1::2]
+
+
+def lab_mixtures(w_given, iterations=300):
+    """Rat liver, brain and lung, mixed in a lab in 11 known proportions,
+    three times each (GSE19830). The file holds the log2 expression of 31099
+    probes. W is the mean of the three pure samples of each tissue. Without
+    it, W is estimated as well. Returns the proportions too."""
+    lines = gzip.decompress(LAB.read_bytes()).decode().splitlines()
+    names = next(line for line in lines
+                 if line.startswith('!Sample_source_name_ch1'))
+    truth = np.array([re.findall(r'([\d.]+) %', name)
+                      for name in names.split('\t')[1:]], dtype=float).T / 100
+    table = [line.split('\t')[1:] for line in lines
+             if line and not line.startswith('!')]
+    x = 2 ** np.array(table[1:], dtype=float)
+    pure = truth.max(axis=0) == 1
+    w = np.array([x[:, tissue == 1].mean(axis=1) for tissue in truth]).T
+    x, truth = x[:, ~pure], truth[:, ~pure]
+    matrices, settings = _given_w(x, w, iterations=iterations)
+    if not w_given:
+        del matrices['fixed_w']
+        matrices['w'] = x.mean() * np.random.default_rng(1).uniform(
+            0.05, 1.0, w.shape)
+    return matrices, settings, truth
 
 
 def write(folder, matrices, iterations, alpha=0.0, beta=0.0, proportions=1):

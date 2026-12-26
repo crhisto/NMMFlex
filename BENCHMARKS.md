@@ -17,8 +17,9 @@ known beforehand.
   Rust and 19 times for Go.
 - **R adds little to Python**: less than a second per call, plus about 10
   seconds once per session. For long runs it makes no real difference.
-- **Still open:** no data with proportions measured in a lab has been used yet.
-  See [which data can prove a result right](#which-data-can-prove-a-result-right).
+- **On real lab mixtures** with known proportions, the mean error is 0.04 when
+  W is known. When W has to be estimated too, it is 0.07 to 0.14 and depends on
+  the random start.
 
 ## Speed
 
@@ -95,6 +96,31 @@ belong to a single component, and some columns of H are almost pure. Without
 such rows and columns, other factors can fit the three matrices just as well,
 and no version could tell which ones are the true ones.
 
+### Real tissues mixed in a lab
+
+[GSE19830](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE19830)
+([Shen-Orr et al., 2010](https://pubmed.ncbi.nlm.nih.gov/20208531/)) has the
+expression of rat liver, brain and lung, pure and in 11 mixtures of known
+proportions, each measured three times. X holds the 33 mixtures (31099 probes,
+converted from log2) and W the mean of the pure samples.
+
+![Proportions found against those mixed in the lab](benchmarks/results/lab_mixtures.png)
+
+| | Mean error | Largest error | Correlation: liver, brain, lung |
+|---|---:|---:|---:|
+| W from the pure samples | 0.041 | 0.088 | 0.997, 0.990, 0.996 |
+| W unknown, one random start | 0.117 | 0.205 | 0.980, 0.925, 0.994 |
+
+- Python, R, Go and Rust find the same proportions.
+- The error is systematic, not random: brain is found 0.056 too high on average,
+  liver 0.040 and lung 0.016 too low, while the three repeats of a mixture
+  differ by 0.012 at most. Ordinary least squares, another method, has a similar
+  mean error on this data (0.048), which points to the data and not to the
+  algorithm.
+- With W unknown the result depends on the random start. Four other starts gave
+  errors from 0.07 to 0.14, and those with the lowest divergence were the
+  closest. So try several starts and keep the one with the lowest divergence.
+
 ### X alone, with W given
 
 - **Exact data.** With X = W·H and W given, the error of H falls to 0.005 after
@@ -122,14 +148,14 @@ and no version could tell which ones are the true ones.
 ### Do the versions agree?
 
 In all of these checks, no value of any factor differs between two versions by
-more than 1e-13. The tests of the Go and Rust versions also compare
-25 small problems with Python, covering fixed and partly known factors, missing
-values, regularization and every scaling option.
+more than 1e-10 of its largest value. The tests of the Go and Rust versions also
+compare 25 small problems with Python, covering fixed and partly known factors,
+missing values, regularization and every scaling option.
 
 ## Which data can prove a result right?
 
 Only data whose answer is known beforehand can. This is what was used, and
-what could be added:
+what could still be added:
 
 | Data | Answer known? | What it shows |
 |---|---|---|
@@ -137,7 +163,7 @@ what could be added:
 | Generated X = W·H, no noise | Yes, H | How fast each version gets to the right H |
 | Generated mixtures of cell profiles | Yes, the proportions | How noise in X changes the error |
 | 300 tumors in `NMMFlexPy/tests/data` | No | Speed on real data, and agreement with other methods |
-| [GSE19830](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE19830), not used yet | Yes, mixed in the lab | Expression of rat liver, brain and lung, pure and in 11 mixtures, 3 replicates each (7 MB) |
+| [GSE19830](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE19830), rat tissues | Yes, mixed in the lab | How close the result gets on real expression data |
 | [GSE110554](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE110554), not used yet | Yes, mixed in the lab | Methylation of 6 blood cell types and 12 mixtures (218 MB) |
 
 The proportions stored with the 300 tumors look like an answer, but they are
@@ -159,7 +185,7 @@ digits. So they can only show that two methods agree.
 - Every version reads the same files, starts from the same W, H, A and B, and
   runs the same number of iterations. The speed benchmark stops if any version
   finds different factors (relative difference above 1e-6), and the accuracy
-  checks stop above an absolute difference of 1e-6.
+  checks stop above 1e-6 of the largest value of a factor.
 - The time covers one call to the main function, without reading files. A first
   run that is not counted warms everything up.
 - Python and R use the same Python installation, so the difference between them
@@ -180,12 +206,16 @@ machines. The PyTorch backend is not included; see the
 ```shell
 pip install -r NMMFlexPy/requirements.txt matplotlib
 python benchmarks/run.py        # speed, about 8 minutes
-python benchmarks/accuracy.py   # accuracy, about 8 minutes
+curl --create-dirs -O --output-dir benchmarks/data \
+  https://ftp.ncbi.nlm.nih.gov/geo/series/GSE19nnn/GSE19830/matrix/GSE19830_series_matrix.txt.gz
+python benchmarks/accuracy.py   # accuracy, about 10 minutes
 python benchmarks/plots.py
 ```
 
-The numbers and plots go to `benchmarks/results`. Go, Rust and R take part when
-`go`, `cargo`, and `Rscript` with DecoFlex are installed. Use `--python PATH`
-to choose the interpreter for Python and R; the installed reticulate has to
-support its version (reticulate 1.30 failed with Python 3.12). Give `run.py`
-problem names, such as `small medium`, to time only those.
+The file from NCBI (7 MB) has the lab mixtures and is not part of this
+repository. The numbers and plots go to `benchmarks/results`. Go, Rust and R
+take part when `go`, `cargo`, and `Rscript` with DecoFlex are installed. Use
+`--python PATH` to choose the interpreter for Python and R; the installed
+reticulate has to support its version (reticulate 1.30 failed with Python 3.12).
+Give `run.py` problem names, such as `small medium`, to time only those, and
+`accuracy.py` names of checks, such as `lab`, to redo only those.

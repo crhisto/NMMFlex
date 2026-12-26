@@ -21,3 +21,4 @@ htmlcov/
 
 # macOS
 .DS_Store
+benchmarks/data/

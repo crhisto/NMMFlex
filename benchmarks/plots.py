@@ -99,7 +99,7 @@ def time_to_answer(accuracy):
 
 
 def full_model(accuracy):
-    shown = accuracy['shown']
+    shown = accuracy['full']['shown']
     figure, axes = plt.subplots(1, 4, figsize=(11, 3.7), sharex=True,
                                 sharey=True)
     for panel, name in zip(axes, 'whab'):
@@ -120,8 +120,30 @@ def full_model(accuracy):
          f'result.')
 
 
+def lab(accuracy):
+    shown = accuracy['lab']['shown']
+    figure, axes = plt.subplots(1, 3, figsize=(9, 4), sharex=True,
+                                sharey=True)
+    for panel, tissue, known, found in zip(axes, shown['tissues'],
+                                           shown['known'], shown['found']):
+        panel.plot([0, 1], [0, 1], color=MUTED, linewidth=1.5, dashes=(6, 4))
+        panel.scatter(known, found, s=70, color=COLORS['Rust'], alpha=0.6,
+                      edgecolor='white', linewidth=1, zorder=3)
+        panel.set_title(tissue, fontsize=11, color=INK)
+        panel.set_aspect('equal')
+        panel.set_xlabel('Proportion mixed in the lab')
+    axes[0].set_ylabel('Proportion found')
+    figure.subplots_adjust(left=0.08, right=0.985, top=0.76, bottom=0.13,
+                           wspace=0.12)
+    save(figure, 'lab_mixtures.png',
+         'Real mixtures: close to the known proportions',
+         '33 lab mixtures of rat liver, brain and lung (GSE19830). The '
+         'dashed line is a perfect result.')
+
+
 if __name__ == '__main__':
     speedup(json.loads((RESULTS / 'speed.json').read_text()))
     accuracy = json.loads((RESULTS / 'accuracy.json').read_text())
     time_to_answer(accuracy)
     full_model(accuracy)
+    lab(accuracy)
