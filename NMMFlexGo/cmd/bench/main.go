@@ -34,13 +34,14 @@ func main() {
 	check(err)
 	text, err := os.ReadFile(filepath.Join(folder, "problem.txt"))
 	check(err)
-	_, err = fmt.Sscan(string(text), &i, &j, &n, &m, &k, &opts.Alpha, &opts.Beta, &opts.MaxIterations, &proportions)
+	_, err = fmt.Sscan(string(text), &i, &j, &n, &m, &k, &opts.Alpha, &opts.Beta, &opts.MaxIterations, &proportions, &opts.ScaleW)
 	check(err)
 	opts.ProportionsH = proportions == 1
 
 	x := read(folder, "x", i, j)
 	y, z := read(folder, "y", n, j), read(folder, "z", i, m)
 	opts.FixedW = read(folder, "fixed_w", i, k)
+	opts.PartialW, opts.PartialH = read(folder, "partial_w", i, k), read(folder, "partial_h", k, j)
 	opts.InitialW, opts.InitialH = read(folder, "w", i, k), read(folder, "h", k, j)
 	opts.InitialA, opts.InitialB = read(folder, "a", n, k), read(folder, "b", k, m)
 

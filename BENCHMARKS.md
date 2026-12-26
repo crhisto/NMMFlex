@@ -11,6 +11,9 @@ known beforehand.
   the language you work in.
 - **The results are right** where the answer is known. From X, Y and Z alone,
   every version recovers all four factors, W, H, A and B.
+- **Part of W or H can be given**, and every version then finds the rest. When
+  part of W is given, turn the default scaling of W off: it made the results
+  much worse.
 - **Rust is the fastest**: 7 to 10 times faster than Python on the medium and
   larger problems. **Go** is 4 to 6 times faster.
 - **With zeros or missing values** the difference is much larger: 30 times for
@@ -121,6 +124,44 @@ converted from log2) and W the mean of the pure samples.
   errors from 0.07 to 0.14, and those with the lowest divergence were the
   closest. So try several starts and keep the one with the lowest divergence.
 
+### When part of W or H is known
+
+Often part of the answer is known before starting: the profile of some cell
+types, some marker genes, or the proportions that were measured in some
+samples. NMMFlex keeps those values and estimates the rest. This was tested on
+X, Y and Z together, with two sets of mixtures whose W, H, A and B are known:
+
+- **Simulated:** four cell types, with profiles estimated from the tumors
+  described below. X is the methylation and Y the expression of 200 samples,
+  and Z the methylation of 50 others, all with up to 10% noise (500 iterations).
+- **Lab:** the rat tissues above. X and Y hold different probes of 22 mixtures,
+  and Z the probes of X in the other 11 (200 iterations).
+
+![Error of H for each part of W or H that is known](benchmarks/results/partial.png)
+
+The error counts only the values of H that were not given. A and B are always
+estimated: NMMFlex takes them whole or not at all, never in part.
+
+- **Python, R, Go and Rust give the same result** in every case.
+- **Turn the scaling of W off** when only part of W is known. By default, the
+  estimated values of a cell type are divided by their root mean square, while
+  the known ones stay in the units of the data. The two then no longer fit
+  together, and the error was up to 30 times higher here. Use
+  `scale_w_unfixed_col=None` in Python, `NULL` in R, `ScaleNone` in Go and
+  `ScaleMode::None` in Rust.
+- **On the real mixtures, knowing some proportions helps most.** With the
+  liver proportions or 25% of all proportions given, the error of the others
+  falls from 0.090 to 0.012 and 0.013. That is even better than knowing all of
+  W (0.044), probably because the pure samples do not add up exactly to the
+  mixtures, and a W that is estimated can adapt to that.
+- **The time stays the same.** In a separate test on one thread, giving a
+  quarter of W, of H or of both did not make Go or Rust slower.
+- **One cell type of W is not enough** to improve on knowing nothing. All but
+  one is.
+- **Try several starts.** Some end far from the best answer, most often when
+  the known values are scattered over W or H. The results shown are from the
+  start with the lowest divergence of 12.
+
 ### X alone, with W given
 
 - **Exact data.** With X = W·H and W given, the error of H falls to 0.005 after
@@ -160,6 +201,7 @@ what could still be added:
 | Data | Answer known? | What it shows |
 |---|---|---|
 | Generated X, Y and Z | Yes, all four factors | That the full model finds W, H, A and B |
+| Generated and lab mixtures as X, Y and Z | Yes, all four factors | What it helps to know part of W or H |
 | Generated X = W·H, no noise | Yes, H | How fast each version gets to the right H |
 | Generated mixtures of cell profiles | Yes, the proportions | How noise in X changes the error |
 | 300 tumors in `NMMFlexPy/tests/data` | No | Speed on real data, and agreement with other methods |
@@ -208,7 +250,7 @@ pip install -r NMMFlexPy/requirements.txt matplotlib
 python benchmarks/run.py        # speed, about 8 minutes
 curl --create-dirs -O --output-dir benchmarks/data \
   https://ftp.ncbi.nlm.nih.gov/geo/series/GSE19nnn/GSE19830/matrix/GSE19830_series_matrix.txt.gz
-python benchmarks/accuracy.py   # accuracy, about 10 minutes
+python benchmarks/accuracy.py   # accuracy, about 20 minutes
 python benchmarks/plots.py
 ```
 

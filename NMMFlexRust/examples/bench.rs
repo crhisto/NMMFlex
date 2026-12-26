@@ -2,7 +2,7 @@
 //!
 //! Usage: bench FOLDER REPEATS THREADS
 
-use nmmflex::{deconvolve, Matrix, Options};
+use nmmflex::{deconvolve, Matrix, Options, ScaleMode};
 use std::{env, error::Error, fs, path::Path, time::Instant};
 
 /// Returns `None` when the problem does not have the matrix.
@@ -33,6 +33,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         max_iterations: size(7)?,
         proportions_h: p[8] == "1",
         fixed_w: read(folder, "fixed_w", i, k),
+        partial_w: read(folder, "partial_w", i, k),
+        partial_h: read(folder, "partial_h", k, j),
+        scale_w: match p[9] {
+            "0" => ScaleMode::Partial,
+            "1" => ScaleMode::Complete,
+            "2" => ScaleMode::JustUnknown,
+            _ => ScaleMode::None,
+        },
         delta_threshold: 1e-300,
         initial_w: read(folder, "w", i, k),
         initial_h: read(folder, "h", k, j),

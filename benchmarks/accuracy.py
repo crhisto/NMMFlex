@@ -5,19 +5,23 @@
 1. full: X, Y and Z made from known W, H, A and B. All four have to be
    found from the three matrices, starting from random values.
 
-2. lab: tissues mixed in a lab in known proportions, with W taken from the
+2. partial: X, Y and Z again, from simulated and from real mixtures, when
+   part of W or H is already known. Of 12 random starts, the one with the
+   lowest divergence counts.
+
+3. lab: tissues mixed in a lab in known proportions, with W taken from the
    pure samples, and again with W unknown.
 
 W is given in the others, so there is one best H:
 
-3. exact: X = W·H without noise. Solved with more and more iterations to
+4. exact: X = W·H without noise. Solved with more and more iterations to
    see how fast each version gets to H.
-4. mixtures: cell types with real methylation profiles, mixed in known
+5. mixtures: cell types with real methylation profiles, mixed in known
    proportions, with more and more noise.
-5. optimum: real tumors without the proportion constraint. The lowest
+6. optimum: real tumors without the proportion constraint. The lowest
    divergence is also found by scipy's L-BFGS-B, a general algorithm that
    shares nothing with the updates of NMMFlex.
-6. tumors: the same tumors with the constraint, against the estimates of
+7. tumors: the same tumors with the constraint, against the estimates of
    EDec. This compares two methods. Nobody knows the true proportions.
 
 Stops if a version differs from Python by more than 1e-6 of the largest value
@@ -28,8 +32,10 @@ CHECK names, only those are run and the others keep their saved numbers.
 import argparse
 import itertools
 import json
+import os
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -39,6 +45,7 @@ import problems
 import versions
 
 STEPS = [1, 3, 10, 30, 100, 300]
+STARTS = 12
 FULL_NOISE = [0.0, 0.1]
 NOISE = [0.0, 0.05, 0.1, 0.2, 0.4]
 
@@ -67,11 +74,16 @@ def errors(h, truth):
                 largest_error=float(np.abs(h - truth).max()))
 
 
-def same_order(found, truth):
+def same_order(found, truth, known=None):
     """The components come out in any order. Puts them in the order of the
-    true ones, the way that fits H best."""
+    true ones, the way that fits H best. Those with known values stay."""
+    count = len(truth['h'])
+    fixed = np.zeros(count, dtype=bool)
+    for name, values in (known or {}).items():
+        fixed |= ~np.isnan(values).all(axis=1 if name == 'partial_h' else 0)
     order = list(min(
-        itertools.permutations(range(len(truth['h']))),
+        (rows for rows in itertools.permutations(range(count))
+         if all(rows[k] == k for k in np.flatnonzero(fixed))),
         key=lambda rows: np.abs(found['h'][list(rows)] - truth['h']).sum()))
     return {name: factor[order] if name in 'hb' else factor[:, order]
             for name, factor in found.items()}
@@ -116,6 +128,50 @@ def mixtures(solve):
     return out
 
 
+def partial(solve):
+    out = {}
+    for name, (data, truth), iterations in (
+            ('simulated', problems.cells_x_y_z(), 500),
+            ('lab', problems.lab_x_y_z(), 200)):
+        cases = [(case, None) for case in problems.KNOWN]
+        cases += [(case, 'partial') for case in problems.KNOWN
+                  if case.startswith('w') and case != 'w_all']
+
+        def problem(case, scale_w, seed):
+            return problems.partial(data, truth, case, scale_w, iterations,
+                                    seed)
+
+        def total(found):
+            return sum(divergence(data[term], found[left] @ found[right])
+                       for term, left, right in ('xwh', 'yah', 'zwb'))
+
+        starts = [(*case, seed) for case in cases for seed in range(STARTS)]
+        fastest = list(solve.available)[-1]
+        tried = solve.together((fastest, problem(*start)) for start in starts)
+        best = {}
+        for (*case, seed), found in zip(starts, tried):
+            best[tuple(case)] = min(best.get(tuple(case), (np.inf, 0)),
+                                    (total(found), seed))
+        jobs = [(case, version) for case in cases
+                for version in solve.available]
+        answers = solve.together((version, problem(*case, best[case][1]))
+                                 for case, version in jobs)
+        for (case, version), found in zip(jobs, answers):
+            if version == 'Python':
+                first = found
+            apart = largest_difference(found, first, version)
+            known = problems.known(truth, case[0])
+            found = same_order(found, truth, known)
+            unknown = np.isnan(known.get('partial_h', truth['h'] * np.nan))
+            scaling = 'default_scaling' if case[1] else 'no_scaling'
+            out.setdefault(name, {}).setdefault(case[0], {}).setdefault(
+                scaling, {})[version] = dict(
+                    divergence=total(found), **apart,
+                    h=errors(found['h'][unknown], truth['h'][unknown]),
+                    b=errors(found['b'], truth['b']))
+    return out
+
+
 def lab(solve):
     if not problems.LAB.exists():
         sys.exit(f'{problems.LAB} is missing. BENCHMARKS.md says where to '
@@ -153,8 +209,45 @@ def tumors(solve):
             for version, _, found, apart in solve(*problem)}
 
 
-CHECKS = dict(full=full, exact=exact, mixtures=mixtures, lab=lab,
+CHECKS = dict(full=full, partial=partial, exact=exact, mixtures=mixtures, lab=lab,
               optimum=optimum, tumors=tumors)
+
+
+def largest_difference(found, first, version):
+    """The largest difference from Python, as a part of the largest value of
+    the factor."""
+    apart = max(float(np.abs(found[name] / first[name].max()
+                             - first[name] / first[name].max()).max())
+                for name in found)
+    assert apart < 1e-6, f'{version} differs by {apart}'
+    return dict(from_python=apart)
+
+
+class Solver:
+    """Solves a problem with every version."""
+
+    def __init__(self, available, folder):
+        self.available, self.folder = available, folder
+
+    def __call__(self, *problem, repeats=1):
+        first = None
+        for version, how in self.available.items():
+            seconds, found = versions.run(how, self.folder, *problem, repeats)
+            first = first or found
+            yield version, seconds, found, \
+                largest_difference(found, first, version)
+
+    def together(self, jobs):
+        """Solves many (version, problem) pairs at the same time, on one
+        thread each and without timing them."""
+        def one(job):
+            version, problem = job
+            with tempfile.TemporaryDirectory() as folder:
+                return versions.run(self.available[version], Path(folder),
+                                    *problem, 0, one_thread=True)[1]
+
+        with ThreadPoolExecutor(max(1, os.cpu_count() // 2)) as pool:
+            return list(pool.map(one, jobs))
 
 
 def main():
@@ -174,18 +267,7 @@ def main():
         available = versions.build(temporary, args.python)
         folder = temporary / 'problem'
         folder.mkdir()
-
-        def solve(*problem, repeats=1):
-            first = None
-            for version, how in available.items():
-                seconds, found = versions.run(how, folder, *problem, repeats)
-                first = first or found
-                apart = max(float(np.abs(found[name] / first[name].max()
-                                         - first[name] / first[name].max()
-                                         ).max()) for name in found)
-                assert apart < 1e-6, f'{version} differs by {apart}'
-                yield version, seconds, found, dict(from_python=apart)
-
+        solve = Solver(available, folder)
         for check in args.checks or CHECKS:
             out[check] = CHECKS[check](solve)
             results.write_text(json.dumps(out) + '\n')

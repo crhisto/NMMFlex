@@ -87,7 +87,7 @@ Median seconds for the same factorization, from the same starting values, using 
 | Same, with 30% zeros | 6.78 | 6.70 | 0.36 | 0.22 |
 | 20000 × 300, 20 iterations | 4.74 | 5.42 | 0.98 | 0.55 |
 
-On medium and larger problems, Rust is 7 to 10 times faster than Python and Go 4 to 6 times; with zeros or missing values, 30 and 19 times. Using the package through R adds a small cost per call for copying the data, which does not grow with the number of iterations. On data made from known factors, every version recovers W, H, A and B from X, Y and Z, and on real tissues mixed in a lab the proportions are off by 0.04 on average when W is known. See [BENCHMARKS.md](BENCHMARKS.md) for the plots, the accuracy checks, the method and how to run it yourself.
+On medium and larger problems, Rust is 7 to 10 times faster than Python and Go 4 to 6 times; with zeros or missing values, 30 and 19 times. Using the package through R adds a small cost per call for copying the data, which does not grow with the number of iterations. On data made from known factors, every version recovers W, H, A and B from X, Y and Z, and on real tissues mixed in a lab the proportions are off by 0.04 on average when W is known. The checks also cover W or H known only in part. See [BENCHMARKS.md](BENCHMARKS.md) for the plots, the accuracy checks, the method and how to run it yourself.
 
 ## Citing our Work
 If this NMMF implementation proves valuable for your research or projects, we kindly ask you to cite the original work in your publications and also our publication, as per the following:

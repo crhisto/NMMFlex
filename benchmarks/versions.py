@@ -55,9 +55,13 @@ def build(folder, python, one_thread=False):
     return versions
 
 
-def run(version, folder, matrices, settings, repeats):
-    """Returns the median seconds of one call and the W, H, A, B it found."""
+def run(version, folder, matrices, settings, repeats, one_thread=False):
+    """Returns the median seconds of one call and the W, H, A, B it found.
+    With 0 repeats nothing is timed."""
     command, last, env = version
+    if one_thread:
+        env = {**env, **ONE_THREAD}
+        last = ['1' for _ in last]
     problems.write(folder, matrices, **settings)
     done = subprocess.run([*command, str(folder), str(repeats), *last],
                           env={**os.environ, **env}, capture_output=True,
@@ -70,4 +74,4 @@ def run(version, folder, matrices, settings, repeats):
     found = {name: np.fromfile(folder / f'result_{name}.bin',
                                '<f8').reshape(matrices[name].shape)
              for name in 'whab' if name in matrices}
-    return statistics.median(seconds), found
+    return statistics.median(seconds) if seconds else None, found

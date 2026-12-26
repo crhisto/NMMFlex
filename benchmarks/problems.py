@@ -144,11 +144,11 @@ def tumors_held_out(iterations, proportions=1):
                      proportions=proportions), edec.to_numpy()[:, 1::2]
 
 
-def lab_mixtures(w_given, iterations=300):
+def _lab():
     """Rat liver, brain and lung, mixed in a lab in 11 known proportions,
     three times each (GSE19830). The file holds the log2 expression of 31099
-    probes. W is the mean of the three pure samples of each tissue. Without
-    it, W is estimated as well. Returns the proportions too."""
+    probes. Returns the mixtures, the mean of the three pure samples of each
+    tissue and the proportions."""
     lines = gzip.decompress(LAB.read_bytes()).decode().splitlines()
     names = next(line for line in lines
                  if line.startswith('!Sample_source_name_ch1'))
@@ -159,7 +159,13 @@ def lab_mixtures(w_given, iterations=300):
     x = 2 ** np.array(table[1:], dtype=float)
     pure = truth.max(axis=0) == 1
     w = np.array([x[:, tissue == 1].mean(axis=1) for tissue in truth]).T
-    x, truth = x[:, ~pure], truth[:, ~pure]
+    return x[:, ~pure], w, truth[:, ~pure]
+
+
+def lab_mixtures(w_given, iterations=300):
+    """The lab mixtures as X. W comes from the pure samples or, without it,
+    is estimated as well. Returns the proportions too."""
+    x, w, truth = _lab()
     matrices, settings = _given_w(x, w, iterations=iterations)
     if not w_given:
         del matrices['fixed_w']
@@ -168,7 +174,81 @@ def lab_mixtures(w_given, iterations=300):
     return matrices, settings, truth
 
 
-def write(folder, matrices, iterations, alpha=0.0, beta=0.0, proportions=1):
+def lab_x_y_z():
+    """The lab mixtures as three matrices that share factors: X and Y hold
+    different probes of the same 22 mixtures, and Z the probes of X in the
+    other 11. Returns the factors too."""
+    x, w, truth = _lab()
+    z = np.arange(x.shape[1]) % 3 == 2
+    return (dict(x=x[::2, ~z], y=x[1::2, ~z], z=x[::2, z]),
+            dict(w=w[::2], h=truth[:, ~z], a=w[1::2], b=truth[:, z]))
+
+
+def cells_x_y_z(noise=0.1):
+    """Simulated mixtures of the four cell types of the tumors, in known
+    proportions: methylation (X) and expression (Y) of 200 samples, and the
+    methylation of 50 others (Z). Returns the factors too."""
+    x, edec = tumors()
+    y = _read_csv('gene_exp_mixtures.csv')[x.columns].iloc[::20]
+    y = y.div(y.max(axis=1), axis=0)
+    rng = np.random.default_rng(1)
+    truth = dict(w=cell_profiles(x, edec), a=cell_profiles(y, edec),
+                 h=rng.dirichlet(np.ones(4), 200).T,
+                 b=rng.dirichlet(np.ones(4), 50).T)
+
+    def noisy(product):
+        return product * rng.uniform(1 - noise, 1 + noise, product.shape)
+
+    return (dict(x=noisy(truth['w'] @ truth['h']),
+                 y=noisy(truth['a'] @ truth['h']),
+                 z=noisy(truth['w'] @ truth['b'])), truth)
+
+
+# What is known beforehand in the partial problems.
+KNOWN = {'nothing': 'Nothing',
+         'w_one': 'W: one cell type',
+         'w_all_but_one': 'W: all cell types but one',
+         'w_tenth': 'W: 10% of the values',
+         'w_all': 'W: all cell types',
+         'h_one': 'H: one cell type',
+         'h_quarter': 'H: 25% of the values'}
+
+
+def known(truth, case):
+    """The known part of the true W or H, with nan in the rest."""
+    name, _, part = case.partition('_')
+    if name == 'nothing':
+        return {}
+    factor = truth[name]
+    components = np.arange(len(truth['h']))
+    if name == 'h':
+        components = components[:, None]
+    drawn = np.random.default_rng(3).uniform(size=factor.shape)
+    given = {'one': components == 0,
+             'all_but_one': components < len(truth['h']) - 1,
+             'all': components >= 0,
+             'tenth': drawn < 0.1, 'quarter': drawn < 0.25}[part]
+    return {'partial_' + name: np.where(given, factor, np.nan)}
+
+
+def partial(data, truth, case, scale_w, iterations, seed):
+    """X, Y and Z with part of W or H given, from a random start."""
+    rng = np.random.default_rng(seed)
+    start = {name: rng.uniform(0.05, 1.0, truth[name].shape)
+             for name in 'whab'}
+    start['w'] *= 2 * data['x'].mean()
+    start['a'] *= 2 * data['y'].mean()
+    return {**data, **known(truth, case), **start}, \
+        dict(alpha=1.0, beta=1.0, iterations=iterations, scale_w=scale_w)
+
+
+SCALES = ['partial', 'complete', 'just_unknown', None]
+
+
+def write(folder, matrices, iterations, alpha=0.0, beta=0.0, proportions=1,
+          scale_w='partial'):
+    """`partial_w` and `partial_h` hold the known values of W and H, with nan
+    in the cells to estimate."""
     for old in folder.glob('*'):
         old.unlink()
     for name, matrix in matrices.items():
@@ -178,7 +258,8 @@ def write(folder, matrices, iterations, alpha=0.0, beta=0.0, proportions=1):
     m = matrices['z'].shape[1] if 'z' in matrices else 0
     k = matrices['w'].shape[1]
     (folder / 'problem.txt').write_text(
-        f'{i} {j} {n} {m} {k} {alpha} {beta} {iterations} {proportions}\n')
+        f'{i} {j} {n} {m} {k} {alpha} {beta} {iterations} {proportions} '
+        f'{SCALES.index(scale_w)}\n')
 
 
 def read(folder):
@@ -186,6 +267,7 @@ def read(folder):
     values = (folder / 'problem.txt').read_text().split()
     i, j, n, m, k = map(int, values[:5])
     shapes = dict(x=(i, j), y=(n, j), z=(i, m), fixed_w=(i, k),
+                  partial_w=(i, k), partial_h=(k, j),
                   w=(i, k), h=(k, j), a=(n, k), b=(k, m))
     matrices = {name: np.fromfile(folder / f'{name}.bin', '<f8').reshape(shape)
                 for name, shape in shapes.items()
@@ -193,4 +275,5 @@ def read(folder):
     return matrices, k, dict(
         alpha=float(values[5]), beta=float(values[6]),
         max_iterations=int(values[7]),
-        proportion_constraint_h=values[8] == '1')
+        proportion_constraint_h=values[8] == '1',
+        scale_w_unfixed_col=SCALES[int(values[9])])

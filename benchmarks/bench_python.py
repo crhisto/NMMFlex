@@ -4,6 +4,7 @@ import sys
 import time
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 import problems
@@ -18,6 +19,11 @@ def frame(name):
 
 
 x, y, z, fixed_w = frame('x'), frame('y'), frame('z'), frame('fixed_w')
+for name in 'wh':
+    if 'partial_' + name in m:
+        known = m['partial_' + name]
+        settings[f'partial_{name}_fixed'] = pd.DataFrame(np.nan_to_num(known))
+        settings[f'{name}_mask_fixed'] = pd.DataFrame(~np.isnan(known))
 for repeat in range(repeats + 1):  # the first run only warms up
     initial = {'initialized_' + name: m[name].copy()
                for name in 'whab' if name in m}

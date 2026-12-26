@@ -9,6 +9,8 @@ from pathlib import Path
 import matplotlib
 import numpy as np
 
+from problems import KNOWN
+
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
@@ -120,6 +122,49 @@ def full_model(accuracy):
          f'result.')
 
 
+def partial(accuracy):
+    figure, panels = plt.subplots(1, 2, figsize=(10.5, 4.9), sharey=True)
+    rows = np.arange(len(KNOWN))[::-1]
+    titles = {'simulated': 'Simulated mixtures of four cell types',
+              'lab': 'Rat tissues mixed in a lab'}
+    scalings = {
+        'no_scaling': ('No scaling of W', COLORS['Rust'], -9, 'right'),
+        'default_scaling': ('Default scaling of W', MUTED, 9, 'left')}
+    for axes, (name, title) in zip(panels, titles.items()):
+        for scaling, (label, color, shift, side) in scalings.items():
+            shown = [(accuracy['partial'][name][case][scaling]['Python'], row)
+                     for case, row in zip(KNOWN, rows)
+                     if scaling in accuracy['partial'][name][case]]
+            axes.scatter([e['h']['mean_error'] for e, _ in shown],
+                         [row for _, row in shown], s=110, color=color,
+                         edgecolor='white', linewidth=2, label=label,
+                         zorder=3)
+            for e, row in shown:
+                axes.annotate(f'{e["h"]["mean_error"]:.3f}',
+                              (e['h']['mean_error'], row), (shift, 0),
+                              va='center', ha=side,
+                              textcoords='offset points')
+        axes.set_xscale('log')
+        ticks = [0.001, 0.01, 0.1, 1]
+        axes.set_xticks(ticks, [f'{t:g}' for t in ticks])
+        axes.minorticks_off()
+        axes.set_xlim(0.0003, 2.5)
+        axes.set_ylim(-0.6, len(KNOWN) - 0.4)
+        axes.set_yticks(rows, KNOWN.values(), color=INK)
+        axes.grid(axis='y', visible=False)
+        axes.set_title(title, fontsize=11, color=INK)
+        axes.set_xlabel('Mean error of the unknown part of H (log scale)')
+    panels[0].legend(*panels[0].get_legend_handles_labels(), frameon=False,
+                     loc='upper left', bbox_to_anchor=(-0.02, -0.14), ncols=2,
+                     handletextpad=0.2)
+    figure.subplots_adjust(left=0.2, right=0.985, top=0.77, bottom=0.2,
+                           wspace=0.08)
+    save(figure, 'partial.png',
+         'What it helps to know beforehand',
+         'X, Y and Z are factorized together, with part of W or H given. '
+         'Best of 12 random starts.')
+
+
 def lab(accuracy):
     shown = accuracy['lab']['shown']
     figure, axes = plt.subplots(1, 3, figsize=(9, 4), sharex=True,
@@ -146,4 +191,5 @@ if __name__ == '__main__':
     accuracy = json.loads((RESULTS / 'accuracy.json').read_text())
     time_to_answer(accuracy)
     full_model(accuracy)
+    partial(accuracy)
     lab(accuracy)
